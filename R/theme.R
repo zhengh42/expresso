@@ -48,7 +48,8 @@ EXPRESSO_LINE_SIZE <- 0.1
 #' @param axis_text_size Axis tick label size in pt. Default `8`.
 #' @param text_color Color for all text and axis lines. Default `"#252525"`.
 #' @param line_size Line width for axis lines and ticks. Default `0.1`.
-#' @param grid Logical; show major gridlines. Default `TRUE`.
+#' @param grid Which major gridlines to draw: `"both"` (default), `"x"`,
+#'   `"y"`, or `"none"`.
 #' @param panel_background Fill color for the data panel. Default `NA` (transparent).
 #' @param plot_background Fill color for the entire figure. Default `NA` (transparent).
 #' @param legend_position Legend position. Default `"right"`.
@@ -68,7 +69,7 @@ theme_expresso <- function(text_size            = EXPRESSO_TEXT_SIZE,
                             text_color           = EXPRESSO_TEXT_COLOR,
                             line_size            = EXPRESSO_LINE_SIZE,
                             show_axis            = TRUE,
-                            show_grid            = TRUE,
+                            grid                 = c("both", "x", "y", "none"),
                             panel_background     = "white",
                             plot_background      = NA,
                             legend_title         = FALSE,
@@ -82,11 +83,11 @@ theme_expresso <- function(text_size            = EXPRESSO_TEXT_SIZE,
                             show_facet_label     = TRUE,
                             plot_margin          = ggplot2::margin(0.05, 0.05, 0.05, 0.05, "line")) {
 
-  grid_line  <- if (show_grid) {
-    ggplot2::element_line(color = "grey67", linewidth = 0.05, linetype = 2)
-  } else {
-    ggplot2::element_blank()
-  }
+  grid       <- match.arg(grid)
+  grid_line  <- ggplot2::element_line(color = "grey67", linewidth = 0.05, linetype = 2)
+  blank      <- ggplot2::element_blank()
+  grid_x     <- if (grid %in% c("both", "x")) grid_line else blank
+  grid_y     <- if (grid %in% c("both", "y")) grid_line else blank
 
   axis_line  <- if (show_axis) ggplot2::element_line(color = text_color, linewidth = line_size) else ggplot2::element_blank()
   axis_ticks <- if (show_axis) ggplot2::element_line(color = text_color, linewidth = line_size) else ggplot2::element_blank()
@@ -103,9 +104,10 @@ theme_expresso <- function(text_size            = EXPRESSO_TEXT_SIZE,
       # Panel / plot background
       panel.background = ggplot2::element_rect(fill = panel_background, colour = NA),
       plot.background  = ggplot2::element_rect(fill = plot_background,  colour = NA),
-      panel.border     = ggplot2::element_blank(),
-      panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = grid_line,
+      panel.border       = ggplot2::element_blank(),
+      panel.grid.minor   = ggplot2::element_blank(),
+      panel.grid.major.x = grid_x,
+      panel.grid.major.y = grid_y,
 
       # Axes
       axis.line  = axis_line,
@@ -215,7 +217,7 @@ theme_expresso_dark <- function(text_size            = EXPRESSO_TEXT_SIZE,
                                  legend_text_size     = EXPRESSO_LEGEND_TEXT_SIZE,
                                  line_size            = EXPRESSO_LINE_SIZE,
                                  show_axis            = TRUE,
-                                 show_grid            = FALSE,
+                                 grid                 = c("none", "both", "x", "y"),
                                  legend_title         = FALSE,
                                  legend_position      = "right",
                                  legend_key_width     = 0.1,
@@ -228,7 +230,12 @@ theme_expresso_dark <- function(text_size            = EXPRESSO_TEXT_SIZE,
                                  plot_margin          = ggplot2::margin(0.05, 0.05, 0.05, 0.05, "line"),
                                  bg_color             = "#1a1a2e") {
 
-  grid_line  <- if (show_grid) ggplot2::element_line(color = "grey40", linewidth = 0.05, linetype = 2) else ggplot2::element_blank()
+  grid       <- match.arg(grid)
+  grid_line  <- ggplot2::element_line(color = "grey40", linewidth = 0.05, linetype = 2)
+  blank      <- ggplot2::element_blank()
+  grid_x     <- if (grid %in% c("both", "x")) grid_line else blank
+  grid_y     <- if (grid %in% c("both", "y")) grid_line else blank
+
   axis_line  <- if (show_axis) ggplot2::element_line(color = "grey60", linewidth = line_size) else ggplot2::element_blank()
   axis_ticks <- if (show_axis) ggplot2::element_line(color = "grey60", linewidth = line_size) else ggplot2::element_blank()
   axis_text  <- if (show_axis) ggplot2::element_text(size = axis_text_size, color = "grey80") else ggplot2::element_blank()
@@ -243,9 +250,10 @@ theme_expresso_dark <- function(text_size            = EXPRESSO_TEXT_SIZE,
       # Panel
       panel.background = ggplot2::element_rect(fill = bg_color, colour = NA),
       plot.background  = ggplot2::element_rect(fill = bg_color, colour = NA),
-      panel.border     = ggplot2::element_blank(),
-      panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = grid_line,
+      panel.border       = ggplot2::element_blank(),
+      panel.grid.minor   = ggplot2::element_blank(),
+      panel.grid.major.x = grid_x,
+      panel.grid.major.y = grid_y,
 
       # Axes
       axis.line  = axis_line,

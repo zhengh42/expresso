@@ -274,10 +274,29 @@ test_that("show_axis = TRUE keeps axis elements visible", {
   expect_false(inherits(ax, "element_blank"))
 })
 
-test_that("show_grid = TRUE keeps major grid lines visible", {
+test_that("grid = 'both' (default) keeps major grid lines visible", {
   skip_if_not_installed("ggrastr")
   p    <- plot_scatter(.make_scatter_df(), x = "UMAP1", y = "UMAP2",
-                       show_grid = TRUE)
-  grid <- ggplot2::ggplot_build(p)$plot$theme$panel.grid.major
-  expect_false(inherits(grid, "element_blank"))
+                       grid = "both")
+  th   <- ggplot2::ggplot_build(p)$plot$theme
+  expect_false(inherits(th$panel.grid.major.x, "element_blank"))
+  expect_false(inherits(th$panel.grid.major.y, "element_blank"))
+})
+
+test_that("grid = 'none' blanks major grid lines in both directions", {
+  skip_if_not_installed("ggrastr")
+  p    <- plot_scatter(.make_scatter_df(), x = "UMAP1", y = "UMAP2",
+                       grid = "none")
+  th   <- ggplot2::ggplot_build(p)$plot$theme
+  expect_s3_class(th$panel.grid.major.x, "element_blank")
+  expect_s3_class(th$panel.grid.major.y, "element_blank")
+})
+
+test_that("grid = 'x' draws only x-direction major gridlines", {
+  skip_if_not_installed("ggrastr")
+  p    <- plot_scatter(.make_scatter_df(), x = "UMAP1", y = "UMAP2",
+                       grid = "x")
+  th   <- ggplot2::ggplot_build(p)$plot$theme
+  expect_false(inherits(th$panel.grid.major.x, "element_blank"))
+  expect_s3_class(th$panel.grid.major.y, "element_blank")
 })

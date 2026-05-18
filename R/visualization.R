@@ -94,7 +94,7 @@ plot_volcano <- function(data,
       drop = FALSE
     ) +
     ggplot2::labs(title = title, subtitle = subtitle, x = xlab, y = ylab) +
-    theme_expresso(show_grid = FALSE) +
+    theme_expresso(grid = "none") +
     ggplot2::theme(legend.position = "top")
 
   if (add_cutoff_lines) {
@@ -184,7 +184,7 @@ plot_ma <- function(data,
     ggplot2::labs(title = title,
                   x = xlab,
                   y = "log\u2082 fold change") +
-    theme_expresso(show_grid = TRUE) +
+    theme_expresso(grid = "both") +
     ggplot2::theme(legend.position = "top")
 }
 
@@ -653,7 +653,7 @@ plot_violin <- function(object,
       ggplot2::geom_violin(trim = TRUE, scale = "width", alpha = 0.8) +
       ggplot2::scale_fill_manual(values = fill_vals, guide = "none") +
       ggplot2::labs(title = feat, x = group_by, y = "Expression") +
-      theme_expresso(show_grid = TRUE) +
+      theme_expresso(grid = "both") +
       ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
 
     if (add_jitter) {
@@ -710,7 +710,8 @@ plot_violin <- function(object,
 #'   Default `8`.
 #' @param legend_textsize Font size for legend text. Default `8`.
 #' @param show_axis Logical; show axis lines and ticks. Default `TRUE`.
-#' @param show_grid Logical; draw major grid lines. Default `FALSE`.
+#' @param grid Which major gridlines to draw: `"none"` (default), `"both"`,
+#'   `"x"`, or `"y"`.
 #' @param feature_side Which side to place feature labels: `"bottom"` (default)
 #'   or `"top"`. `hjust`/`vjust` are adjusted automatically.
 #' @param colorbar_height Height of the color bar in `"line"` units. Default `3`.
@@ -744,11 +745,13 @@ plot_dotplot <- function(object,
                          row_fontsize     = 8,
                          legend_textsize  = 8,
                          show_axis        = TRUE,
-                         show_grid        = FALSE,
+                         grid             = c("none", "both", "x", "y"),
                          feature_side     = "bottom",
                          colorbar_height  = 3,
                          colorbar_title   = NULL,
                          title            = NULL) {
+
+  grid <- match.arg(grid)
 
   # ── 1. Build cells x features data.table + group vector ───────────────────
   if (is.data.frame(object)) {
@@ -876,7 +879,8 @@ plot_dotplot <- function(object,
       axis.text.y      = ggplot2::element_text(size = row_fontsize,
                            margin = ggplot2::margin(r = 0.1, unit = "line")),
       legend.box.spacing = ggplot2::unit(2, "pt"),
-      panel.grid.major = if (show_grid) ggplot2::element_line() else ggplot2::element_blank()
+      panel.grid.major.x = if (grid %in% c("both", "x")) ggplot2::element_line() else ggplot2::element_blank(),
+      panel.grid.major.y = if (grid %in% c("both", "y")) ggplot2::element_line() else ggplot2::element_blank()
     )
 }
 
@@ -929,8 +933,8 @@ plot_dotplot <- function(object,
 #' @param facet_scales Scales argument for `facet_wrap`. Default `"free"`.
 #' @param show_axis Show axis lines, ticks, text, and title. Default `TRUE`.
 #'   Passed through to [theme_expresso()].
-#' @param show_grid Show major gridlines. Default `TRUE`. Passed through to
-#'   [theme_expresso()].
+#' @param grid Which major gridlines to draw: `"both"` (default), `"x"`,
+#'   `"y"`, or `"none"`. Passed through to [theme_expresso()].
 #' @param show_facet_label Show facet strip labels. Default `TRUE`. Passed
 #'   through to [theme_expresso()].
 #' @param xlab X-axis label. Default `""`.
@@ -967,7 +971,7 @@ plot_scatter <- function(df,
                          facet_scales           = "free",
                          rasterize              = TRUE,
                          show_axis              = TRUE,
-                         show_grid              = TRUE,
+                         grid                   = c("both", "x", "y", "none"),
                          show_facet_label       = TRUE,
                          xlab                   = "",
                          ylab                   = "",
@@ -1069,7 +1073,7 @@ plot_scatter <- function(df,
                   y     = if (identical(ylab,  "")) NULL else ylab,
                   title = if (identical(title, "")) NULL else title) +
     theme_expresso(show_axis        = show_axis,
-                   show_grid        = show_grid,
+                   grid             = match.arg(grid),
                    show_facet_label = show_facet_label)
 
   # ── Point labels ─────────────────────────────────────────────────────────────
@@ -1636,7 +1640,7 @@ plot_proportion_bar <- function(df,
     ggplot2::scale_x_discrete(position = "top") +
     ggplot2::labs(x = NULL, y = NULL) +
     ggplot2::coord_flip() +
-    theme_expresso(show_grid = FALSE) +
+    theme_expresso(grid = "none") +
     ggplot2::theme(
       panel.border         = ggplot2::element_blank(),
       legend.title         = ggplot2::element_blank(),
@@ -1739,7 +1743,7 @@ plot_proportion_box <- function(df,
       ggplot2::vars(!!rlang::sym(cluster_col)),
       nrow = facet_nrow, scales = "free"
     ) +
-    theme_expresso(show_grid = TRUE) +
+    theme_expresso(grid = "both") +
     ggplot2::theme(
       axis.text.x        = ggplot2::element_blank(),
       axis.ticks.x       = ggplot2::element_blank(),
