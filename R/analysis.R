@@ -285,11 +285,11 @@ gene_fishers_z <- function(expr_matrix, outcome, cor_method = "spearman") {
   # Fisher's z transformation: z = 0.5 * ln((1+r)/(1-r)) = atanh(r)
   z <- atanh(r)
 
-  # Variance of Fisher's z = 1 / (n_eff - 3), using per-gene complete-case n
-  var_z <- 1 / (n_per_gene - 3)
-
-  # Handle edge cases
-  var_z[n_per_gene < 4] <- NA
+  # Variance of Fisher's z = 1 / (n_eff - 3), using per-gene complete-case n.
+  # Undefined for n_eff < 4 (formula divides by <= 0), so leave those as NA.
+  var_z <- rep(NA_real_, length(n_per_gene))
+  ok    <- n_per_gene >= 4
+  var_z[ok] <- 1 / (n_per_gene[ok] - 3)
   z[is.na(r)] <- NA
 
   names(z)     <- rownames(expr_matrix)
@@ -510,8 +510,7 @@ meta_analysis <- function(datasets, method = "random",
 
   # Step 1: Calculate effect sizes for each dataset; also record sample sizes
   message("Calculating effect sizes for each dataset...")
-  ds_sizes <- vector("list", n_ds)  # n_total, n_case, n_ctrl per dataset
-  es_list  <- lapply(seq_along(datasets), function(i) {
+  per_ds <- lapply(seq_along(datasets), function(i) {
     ds        <- datasets[[i]]
     n_samples <- ncol(ds$expr)
     if (outcome_type == "binary") {
@@ -519,14 +518,20 @@ meta_analysis <- function(datasets, method = "random",
       n_ctrl <- sum(ds$class == 0, na.rm = TRUE)
       message("  Dataset ", i, ": ", n_samples, " samples (",
               n_case, " cases, ", n_ctrl, " controls)")
-      ds_sizes[[i]] <<- list(n_total = n_samples, n_case = n_case, n_ctrl = n_ctrl)
-      gene_hedges_g(ds$expr, ds$class, var_method = var_method)
+      list(
+        es   = gene_hedges_g(ds$expr, ds$class, var_method = var_method),
+        size = list(n_total = n_samples, n_case = n_case, n_ctrl = n_ctrl)
+      )
     } else {
       message("  Dataset ", i, ": ", n_samples, " samples (continuous outcome)")
-      ds_sizes[[i]] <<- list(n_total = n_samples, n_case = NA_integer_, n_ctrl = NA_integer_)
-      gene_fishers_z(ds$expr, ds$outcome, cor_method = cor_method)
+      list(
+        es   = gene_fishers_z(ds$expr, ds$outcome, cor_method = cor_method),
+        size = list(n_total = n_samples, n_case = NA_integer_, n_ctrl = NA_integer_)
+      )
     }
   })
+  es_list  <- lapply(per_ds, `[[`, "es")
+  ds_sizes <- lapply(per_ds, `[[`, "size")
 
   # Step 2: Find genes present in at least min_datasets datasets
   gene_lists <- lapply(es_list, function(x) names(x$es))

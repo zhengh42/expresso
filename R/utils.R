@@ -16,7 +16,7 @@ NULL
 #' @param df A data frame.
 #' @param cols Character vector of required column names.
 #' @param arg_name Name of the argument to mention in the error message.
-#' @keywords internal
+#' @noRd
 .check_cols <- function(df, cols, arg_name = "data") {
   missing_cols <- setdiff(cols, colnames(df))
   if (length(missing_cols) > 0) {
@@ -31,7 +31,7 @@ NULL
 }
 
 #' Check that an object is (or can be coerced to) a data frame
-#' @keywords internal
+#' @noRd
 .as_df <- function(x, arg_name = "data") {
   if (!is.data.frame(x)) {
     tryCatch(
@@ -179,11 +179,11 @@ mat_hclust <- function(mat,
 # ---------------------------------------------------------------------------
 
 #' Compute -log10(p) with a floor for zero p-values
-#' @keywords internal
+#' @noRd
 .neg_log10 <- function(p, floor = 1e-300) {
   -log10(pmax(p, floor))
 }
 
 #' Clamp values to [lo, hi]
-#' @keywords internal
+#' @noRd
 .clamp <- function(x, lo, hi) pmin(pmax(x, lo), hi)
