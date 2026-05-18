@@ -136,7 +136,7 @@ theme_expresso <- function(text_size            = EXPRESSO_TEXT_SIZE,
 
       # Facet strips
       strip.background = strip_bg,
-      strip.text.x     = strip_text
+      strip.text       = strip_text
     )
 }
 

@@ -709,11 +709,12 @@ meta_corr <- function(df, vars, batch = "batch",
       y  <- df[[v2]][ix]
       ok <- is.finite(x) & is.finite(y)
       x  <- x[ok]; y <- y[ok]; n <- length(x)
-      if (n < 3) return(NULL)
+      # Fisher's z variance = 1/(n-3) is only defined for n >= 4.
+      if (n < 4) return(NULL)
 
       r    <- suppressWarnings(stats::cor(x, y, method = method))
       z    <- atanh(fisher_cap(r))
-      se_z <- 1 / sqrt(pmax(n - 3, 1e-9))
+      se_z <- 1 / sqrt(n - 3)
       ci_z <- z + c(-1, 1) * z_crit * se_z
 
       data.frame(
@@ -737,7 +738,7 @@ meta_corr <- function(df, vars, batch = "batch",
     }
 
     z  <- atanh(fisher_cap(rb_valid$r))
-    vi <- 1 / pmax(rb_valid$n - 3, 1e-9)
+    vi <- 1 / (rb_valid$n - 3)
     w  <- 1 / vi
     k  <- nrow(rb_valid)
 

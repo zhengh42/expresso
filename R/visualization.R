@@ -927,6 +927,12 @@ plot_dotplot <- function(object,
 #' @param facet_nrow Number of rows in `facet_wrap`. Default `1`.
 #' @param facet_dir Direction for `facet_wrap`: `"h"` (default) or `"v"`.
 #' @param facet_scales Scales argument for `facet_wrap`. Default `"free"`.
+#' @param show_axis Show axis lines, ticks, text, and title. Default `TRUE`.
+#'   Passed through to [theme_expresso()].
+#' @param show_grid Show major gridlines. Default `TRUE`. Passed through to
+#'   [theme_expresso()].
+#' @param show_facet_label Show facet strip labels. Default `TRUE`. Passed
+#'   through to [theme_expresso()].
 #' @param xlab X-axis label. Default `""`.
 #' @param ylab Y-axis label. Default `""`.
 #' @param title Plot title. Default `""`.
@@ -960,6 +966,9 @@ plot_scatter <- function(df,
                          facet_dir              = "h",
                          facet_scales           = "free",
                          rasterize              = TRUE,
+                         show_axis              = TRUE,
+                         show_grid              = TRUE,
+                         show_facet_label       = TRUE,
                          xlab                   = "",
                          ylab                   = "",
                          title                  = "") {
@@ -1059,7 +1068,9 @@ plot_scatter <- function(df,
     ggplot2::labs(x     = if (identical(xlab,  "")) NULL else xlab,
                   y     = if (identical(ylab,  "")) NULL else ylab,
                   title = if (identical(title, "")) NULL else title) +
-    theme_expresso()
+    theme_expresso(show_axis        = show_axis,
+                   show_grid        = show_grid,
+                   show_facet_label = show_facet_label)
 
   # ── Point labels ─────────────────────────────────────────────────────────────
   if (!is.null(label)) {
