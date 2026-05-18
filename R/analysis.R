@@ -658,6 +658,13 @@ meta_analysis <- function(datasets, method = "random",
 #' @param method Correlation method: `"spearman"` (default) or `"pearson"`.
 #' @param min_batches Minimum number of batches required for a pair to be
 #'   included in the summary. Default `2`.
+#' @param min_n Minimum per-batch sample size for that batch to enter
+#'   `per_batch` and the pooled estimate. Default `4L` — the smallest n for
+#'   which the Fisher's z variance `1/(n-3)` is mathematically defined. Pass
+#'   `3L` to retain n=3 batches (their per-batch `r` is real but `se_z` is
+#'   effectively infinite, so their pooling weight is ~`1e-9` and the
+#'   pooled estimate is unaffected; useful only when you want the n=3 row
+#'   visible in tables or forest plots).
 #' @param conf.level Confidence level for intervals. Default `0.95`.
 #'
 #' @return A list with two elements:
@@ -675,10 +682,12 @@ meta_analysis <- function(datasets, method = "random",
 meta_corr <- function(df, vars, batch = "batch",
                       method       = c("spearman", "pearson"),
                       min_batches  = 2L,
+                      min_n        = 4L,
                       conf.level   = 0.95) {
   method <- match.arg(method)
   .check_cols(df, c(vars, batch))
   df <- as.data.frame(df)
+  if (min_n < 3L) stop("min_n must be >= 3 (correlation is undefined for n < 3).")
 
   z_crit  <- stats::qnorm((1 + conf.level) / 2)
   B       <- df[[batch]]
@@ -709,12 +718,14 @@ meta_corr <- function(df, vars, batch = "batch",
       y  <- df[[v2]][ix]
       ok <- is.finite(x) & is.finite(y)
       x  <- x[ok]; y <- y[ok]; n <- length(x)
-      # Fisher's z variance = 1/(n-3) is only defined for n >= 4.
-      if (n < 4) return(NULL)
+      if (n < min_n) return(NULL)
 
       r    <- suppressWarnings(stats::cor(x, y, method = method))
       z    <- atanh(fisher_cap(r))
-      se_z <- 1 / sqrt(n - 3)
+      # Fisher's z variance = 1/(n-3) is undefined for n <= 3; epsilon-guard
+      # the SE so n = 3 batches (when opted in via min_n = 3) get a large but
+      # finite SE and ~zero pooling weight.
+      se_z <- 1 / sqrt(pmax(n - 3, 1e-9))
       ci_z <- z + c(-1, 1) * z_crit * se_z
 
       data.frame(
@@ -738,7 +749,8 @@ meta_corr <- function(df, vars, batch = "batch",
     }
 
     z  <- atanh(fisher_cap(rb_valid$r))
-    vi <- 1 / (rb_valid$n - 3)
+    # epsilon-guard parallels the per-batch SE: only matters when min_n = 3
+    vi <- 1 / pmax(rb_valid$n - 3, 1e-9)
     w  <- 1 / vi
     k  <- nrow(rb_valid)
 
