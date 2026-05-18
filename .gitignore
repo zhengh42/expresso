@@ -1,0 +1,24 @@
+# R package build artifacts
+*.Rcheck/
+*.tar.gz
+*.rdb
+*.rdx
+Meta/
+inst/doc/
+
+# RStudio
+.Rproj.user/
+*.Rproj
+
+# R session
+.RData
+.Rhistory
+.Rprofile
+
+# Generated docs
+docs/
+man/*.Rd
+
+# OS
+.DS_Store
+Thumbs.db

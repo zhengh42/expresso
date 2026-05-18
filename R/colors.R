@@ -1,0 +1,261 @@
+#' Color palettes for transcriptome visualization
+#'
+#' @description
+#' `expresso` ships with several curated color palettes optimized for
+#' transcriptome data:
+#'
+#' - **categorical**: for cell types, conditions, or cluster labels
+#' - **diverging**: for fold-change or correlation (blue-white-red)
+#' - **diverging_bwr**: for z-scores or enrichment scores (DarkRedtoBlue.12-based)
+#' - **sequential**: for gene expression intensity (low-to-high)
+#'
+#' @name expresso-colors
+NULL
+
+# ---------------------------------------------------------------------------
+# Internal palette definitions
+# ---------------------------------------------------------------------------
+
+.PALETTES <- list(
+  # 10-color categorical palette
+  categorical = c(
+    "#F8D626", "#214DC8", "#B0A4E3", "#8CC269", "#DC3023",
+    "#FFA631", "#73DAFF", "#EEA2A4", "#1A5E1F", "grey67"
+  ),
+
+  # 50-color discrete palette — colors are ordered from most to least distinct,
+  # so plots using n < 50 always get the most distinguishable subset.
+  discrete_50 = c(
+    # ── First 10: maximally distinct anchors ──────────────────────────────────
+    "#E41A1C",  # vivid red
+    "#377EB8",  # royal blue
+    "#4DAF4A",  # vivid green
+    "#FF7F00",  # orange
+    "#984EA3",  # purple
+    "#A65628",  # brown
+    "#F781BF",  # hot pink
+    "#FFFF33",  # yellow
+    "#999999",  # medium grey
+    "#1B9E77",  # teal-green
+    # ── Next 10: strong secondary colors ─────────────────────────────────────
+    "#D95F02",  # burnt orange
+    "#7570B3",  # blue-purple
+    "#E7298A",  # deep pink
+    "#66A61E",  # olive green
+    "#E6AB02",  # amber
+    "#A6761D",  # dark brown
+    "#666666",  # dark grey
+    "#08519C",  # dark blue
+    "#006D2C",  # dark green
+    "#00CED1",  # turquoise
+    # ── Mid-tier: Paired palette ─────────────────────────────────────────────
+    "#FB9A99",  # pale red
+    "#A6CEE3",  # pale blue
+    "#B2DF8A",  # pale green
+    "#FDBF6F",  # pale orange
+    "#CAB2D6",  # pale purple
+    "#FFFF99",  # pale yellow
+    "#B15928",  # dark amber-brown
+    "#6A3D9A",  # dark purple
+    "#33A02C",  # forest green
+    "#1F78B4",  # steel blue
+    # ── Pastels: Set3 palette ─────────────────────────────────────────────────
+    "#8DD3C7",  # seafoam
+    "#BEBADA",  # lavender
+    "#FB8072",  # salmon
+    "#80B1D3",  # cornflower
+    "#EC7014",  # deep amber
+    "#B3DE69",  # lime
+    "#FCCDE5",  # blush
+    "#BC80BD",  # mauve
+    "#CCEBC5",  # pale mint
+    "#FFED6F",  # pale lemon
+    # ── Additional distinct hues ──────────────────────────────────────────────
+    "#FC4E2A",  # orange-red
+    "#74C476",  # medium green
+    "#9ECAE1",  # sky blue
+    "#9E0142",  # dark magenta-red
+    "#C994C7",  # medium mauve
+    "#41B6C4",  # cyan
+    "#FED976",  # soft yellow
+    "#BDD7E7",  # pale steel blue
+    "#D9D9D9",  # silver
+    "#A50026"   # dark crimson
+  ),
+
+  # White-to-darkblue sequential (for expression intensity)
+  sequential_blue = c(
+    "#F7FBFF", "#DEEBF7", "#C6DBEF", "#9ECAE1",
+    "#6BAED6", "#4292C6", "#2171B5", "#08519C", "#404b5c"
+  ),
+
+  # White-to-darkred sequential
+  sequential_red = c(
+    "#FFF5F0", "#FEE0D2", "#FCBBA1", "#FC9272",
+    "#FB6A4A", "#EF3B2C", "#CB181D", "#A50F15", "#67000D"
+  ),
+
+  # Yellow-green-blue (YlGnBu) — good for expression on embeddings
+  ylgnbu = c(
+    "#FFFFD9", "#EDF8B1", "#C7E9B4", "#7FCDBB",
+    "#41B6C4", "#1D91C0", "#225EA8", "#253494", "#081D58"
+  ),
+
+  # Blue-white-red diverging via DarkRedtoBlue.12 (dichromat).
+  # Hardcoded fallback used when dichromat is not installed.
+  # Blue (negative) — white (zero) — red (positive); 13 colors.
+  diverging_bwr = c(
+    "#08306B", "#08519C", "#2171B5", "#4292C6", "#6BAED6", "#C6DBEF",
+    "#FFFFFF",
+    "#FCBBA1", "#FC9272", "#FB6A4A", "#EF3B2C", "#CB181D", "#67000D"
+  )
+)
+
+# ---------------------------------------------------------------------------
+# Exported functions
+# ---------------------------------------------------------------------------
+
+#' Retrieve an expresso color palette
+#'
+#' Returns a character vector of hex color codes for the requested palette.
+#'
+#' @param palette Name of the palette. One of `"categorical"`, `"discrete_50"`,
+#'   `"diverging_bwr"`, `"sequential_blue"`, `"sequential_red"`, `"ylgnbu"`.
+#'   Default `"categorical"`.
+#'
+#'   `"discrete_50"` is a 50-color palette ordered from most to least distinct,
+#'   so plots using `n < 50` always receive the most distinguishable subset.
+#'
+#'   `"diverging_bwr"` is a 13-color blue-white-red palette (blue = negative,
+#'   white = zero, red = positive), suitable for z-scores and enrichment scores.
+#'   It uses the `DarkRedtoBlue.12` palette from the `dichromat` package when
+#'   available, and falls back to a built-in approximation otherwise.
+#' @param n Number of colors to return. For categorical palettes the default
+#'   returns all available colors; for continuous palettes `n = 9`.
+#'   Colors are interpolated when `n` exceeds the palette length.
+#' @param reverse Logical; reverse the palette order. Default `FALSE`.
+#'
+#' @return A character vector of `n` hex color codes.
+#' @export
+#'
+#' @examples
+#' expresso_colors("categorical", n = 8)
+#' expresso_colors("discrete_50", n = 20)
+#' expresso_colors("diverging_bwr", n = 13)
+expresso_colors <- function(palette = c("categorical", "discrete_50", "diverging_bwr",
+                                         "sequential_blue", "sequential_red",
+                                         "ylgnbu"),
+                             n = NULL,
+                             reverse = FALSE) {
+  palette <- match.arg(palette)
+
+  if (palette == "diverging_bwr" &&
+      requireNamespace("dichromat", quietly = TRUE)) {
+    raw <- dichromat::colorschemes$DarkRedtoBlue.12
+    pal <- c(raw[1:6], "#FFFFFF", raw[7:12])
+  } else {
+    pal <- .PALETTES[[palette]]
+  }
+
+  if (is.null(n)) {
+    n <- length(pal)
+  }
+
+  if (n > length(pal)) {
+    pal <- grDevices::colorRampPalette(pal)(n)
+  } else {
+    pal <- pal[seq_len(n)]
+  }
+
+  if (reverse) pal <- rev(pal)
+  pal
+}
+
+#' Discrete color scale using expresso categorical palette
+#'
+#' A `ggplot2` color scale for discrete variables (cell types, conditions,
+#' cluster labels).
+#'
+#' @param palette Palette name passed to [expresso_colors()].
+#'   Default `"categorical"`.
+#' @param reverse Logical; reverse the palette. Default `FALSE`.
+#' @param ... Additional arguments passed to [ggplot2::discrete_scale()].
+#'
+#' @return A `ggplot2` scale object.
+#' @export
+#'
+#' @examples
+#' library(ggplot2)
+#' ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
+#'   geom_point() +
+#'   scale_color_expresso()
+scale_color_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
+  ggplot2::discrete_scale(
+    aesthetics = "colour",
+    scale_name = "expresso",
+    palette    = function(n) expresso_colors(palette, n = n, reverse = reverse),
+    ...
+  )
+}
+
+#' @rdname scale_color_expresso
+#' @export
+scale_colour_expresso <- scale_color_expresso
+
+#' Discrete fill scale using expresso categorical palette
+#'
+#' @inheritParams scale_color_expresso
+#' @return A `ggplot2` scale object.
+#' @export
+#'
+#' @examples
+#' library(ggplot2)
+#' ggplot(mtcars, aes(factor(cyl), fill = factor(cyl))) +
+#'   geom_bar() +
+#'   scale_fill_expresso()
+scale_fill_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
+  ggplot2::discrete_scale(
+    aesthetics = "fill",
+    scale_name = "expresso",
+    palette    = function(n) expresso_colors(palette, n = n, reverse = reverse),
+    ...
+  )
+}
+
+#' Continuous color scale for expression data
+#'
+#' A continuous `ggplot2` color scale using an expresso palette. Suitable for
+#' gene expression intensity on embeddings or heatmaps.
+#'
+#' @param palette Palette name. Default `"sequential_blue"`. Use `"diverging"`
+#'   for fold-change data centered at zero.
+#' @param reverse Logical; reverse the palette. Default `FALSE`.
+#' @param ... Additional arguments passed to [ggplot2::scale_color_gradientn()].
+#'
+#' @return A `ggplot2` scale object.
+#' @export
+#'
+#' @examples
+#' library(ggplot2)
+#' ggplot(mtcars, aes(wt, mpg, colour = mpg)) +
+#'   geom_point() +
+#'   scale_color_expression()
+scale_color_expression <- function(palette = "sequential_blue", reverse = FALSE, ...) {
+  pal <- expresso_colors(palette, n = 256, reverse = reverse)
+  ggplot2::scale_color_gradientn(
+    colours = pal,
+    labels  = scales::label_number(accuracy = NULL),
+    ...
+  )
+}
+
+#' @rdname scale_color_expression
+#' @export
+scale_colour_expression <- scale_color_expression
+
+#' @rdname scale_color_expression
+#' @export
+scale_fill_expression <- function(palette = "sequential_blue", reverse = FALSE, ...) {
+  pal <- expresso_colors(palette, n = 256, reverse = reverse)
+  ggplot2::scale_fill_gradientn(colours = pal, ...)
+}

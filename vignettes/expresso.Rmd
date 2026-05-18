@@ -1,0 +1,169 @@
+---
+title: "Getting started with expresso"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with expresso}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment  = "#>",
+  fig.width  = 7,
+  fig.height = 5,
+  dpi        = 150
+)
+library(expresso)
+```
+
+## Overview
+
+**expresso** is a visualization-focused R package for transcriptome data
+analysis. It provides a consistent, publication-ready plotting layer over
+established tools (DESeq2, Seurat, edgeR) and works with either their native
+objects or plain data frames.
+
+Core capabilities:
+
+| Function            | Use case                                       |
+|---------------------|------------------------------------------------|
+| `plot_volcano()`    | Volcano plot from DE results                   |
+| `plot_ma()`         | MA plot from DE results                        |
+| `plot_pca()`        | PCA biplot of bulk RNA-seq samples             |
+| `plot_heatmap()`    | Gene expression heatmap                        |
+| `plot_dimred()`     | UMAP / t-SNE scatter for single-cell data      |
+| `plot_feature()`    | Gene expression on embedding                   |
+| `plot_violin()`     | Violin plot by cluster / group                 |
+| `plot_dotplot()`    | Dot plot of marker genes across clusters       |
+
+## Themes and colors
+
+expresso ships with two ggplot2 themes and several curated palettes.
+
+```{r themes}
+library(ggplot2)
+
+ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
+  geom_point(size = 3) +
+  scale_color_expresso() +
+  labs(title = "theme_expresso()", colour = "Cylinders") +
+  theme_expresso()
+```
+
+```{r dark-theme}
+ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
+  geom_point(size = 3) +
+  scale_color_expresso() +
+  labs(title = "theme_expresso_dark()", colour = "Cylinders") +
+  theme_expresso_dark()
+```
+
+Available palettes:
+
+```{r palettes, fig.height=3}
+par(mfrow = c(1, 3))
+image(matrix(seq_len(9)), col = expresso_colors("diverging"),    main = "diverging")
+image(matrix(seq_len(9)), col = expresso_colors("sequential_blue"), main = "sequential_blue")
+image(matrix(seq_len(9)), col = expresso_colors("ylgnbu"),       main = "ylgnbu")
+```
+
+---
+
+## Bulk RNA-seq workflow
+
+### Volcano plot
+
+```{r volcano}
+set.seed(42)
+de_results <- data.frame(
+  gene           = paste0("Gene", seq_len(500)),
+  log2FoldChange = rnorm(500, sd = 2),
+  padj           = c(runif(50, 0, 0.01), runif(450, 0, 1))
+)
+
+p <- plot_volcano(de_results, fc_cutoff = 1, pval_cutoff = 0.05,
+                  title = "Condition A vs B")
+
+# Optionally label top genes
+p <- add_gene_labels(p, de_results, label_col = "gene", n = 10)
+p
+```
+
+### MA plot
+
+```{r ma-plot}
+de_results$baseMean <- abs(rnorm(500, 500, 300))
+
+plot_ma(de_results, pval_cutoff = 0.05, title = "MA plot: Condition A vs B")
+```
+
+### PCA
+
+```{r pca}
+set.seed(7)
+counts <- matrix(rpois(200 * 30, lambda = 100), nrow = 200)
+colnames(counts) <- paste0("Sample", seq_len(30))
+
+meta <- data.frame(
+  group     = rep(c("Control", "Treated"), each = 15),
+  batch     = rep(c("B1", "B2", "B3"), times = 10),
+  row.names = colnames(counts)
+)
+
+plot_pca(counts, meta = meta, color_by = "group", shape_by = "batch",
+         title = "PCA of bulk RNA-seq samples")
+```
+
+---
+
+## Single-cell RNA-seq workflow
+
+The single-cell functions work with **Seurat objects** or plain **data frames**
+(for backends like Scanpy outputs imported as tables).
+
+### UMAP / dimensionality reduction
+
+```{r umap, fig.height=5}
+set.seed(99)
+sc_df <- data.frame(
+  UMAP_1  = rnorm(2000),
+  UMAP_2  = rnorm(2000),
+  cluster = sample(paste0("C", 1:8), 2000, replace = TRUE),
+  CD3D    = c(rgamma(1000, 2), rep(0, 1000)),
+  CD8A    = c(rep(0, 1000), rgamma(1000, 2))
+)
+
+plot_dimred(sc_df, x = "UMAP_1", y = "UMAP_2",
+            color_by = "cluster", label = TRUE,
+            title = "UMAP colored by cluster")
+```
+
+### Feature / gene expression plot
+
+```{r feature-plot}
+plot_feature(sc_df, features = c("CD3D", "CD8A"),
+             x = "UMAP_1", y = "UMAP_2")  # data frame mode
+```
+
+### Violin plot
+
+```{r violin}
+plot_violin(sc_df, features = c("CD3D", "CD8A"), group_by = "cluster")
+```
+
+### Dot plot
+
+```{r dotplot}
+markers <- c("CD3D", "CD8A")
+plot_dotplot(sc_df, features = markers, group_by = "cluster")
+```
+
+---
+
+## Session info
+
+```{r session-info}
+sessionInfo()
+```
