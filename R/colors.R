@@ -4,10 +4,10 @@
 #' `expresso` ships with several curated color palettes optimized for
 #' transcriptome data:
 #'
-#' - **categorical**: for cell types, conditions, or cluster labels
-#' - **diverging**: for fold-change or correlation (blue-white-red)
-#' - **diverging_bwr**: for z-scores or enrichment scores (DarkRedtoBlue.12-based)
-#' - **sequential**: for gene expression intensity (low-to-high)
+#' - **categorical** / **discrete_50**: for cell types, conditions, or cluster labels
+#' - **diverging_bwr**: for fold-change, correlation, z-scores, or enrichment scores
+#'   (blue-white-red; based on DarkRedtoBlue.12 when `dichromat` is installed)
+#' - **sequential_blue** / **sequential_red** / **ylgnbu**: for gene expression intensity
 #'
 #' @name expresso-colors
 NULL
@@ -227,7 +227,7 @@ scale_fill_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
 #' A continuous `ggplot2` color scale using an expresso palette. Suitable for
 #' gene expression intensity on embeddings or heatmaps.
 #'
-#' @param palette Palette name. Default `"sequential_blue"`. Use `"diverging"`
+#' @param palette Palette name. Default `"sequential_blue"`. Use `"diverging_bwr"`
 #'   for fold-change data centered at zero.
 #' @param reverse Logical; reverse the palette. Default `FALSE`.
 #' @param ... Additional arguments passed to [ggplot2::scale_color_gradientn()].

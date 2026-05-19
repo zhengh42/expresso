@@ -830,12 +830,7 @@ plot_dotplot <- function(object,
   dot_df <- as.data.frame(dot_dt)
 
   # ── 6. Color palette ───────────────────────────────────────────────────────
-  if (is.null(colors)) {
-    colors <- tryCatch(
-      scales::dichromat_pal("DarkRedtoBlue.12")(12),
-      error = function(e) expresso_colors("diverging_bwr", n = 12)
-    )
-  }
+  if (is.null(colors)) colors <- .diverging_colors(12)
 
   # ── 7. Build plot ──────────────────────────────────────────────────────────
   fill_limits <- if (scale) c(-max_scale, max_scale) else NULL
@@ -914,7 +909,7 @@ plot_dotplot <- function(object,
 #'   bias. Default `TRUE`.
 #' @param seed Random seed for shuffling. Default `42`.
 #' @param point_size Point size. Default `0.5`.
-#' @param alpha Point alpha transparency. Default `0.4`.
+#' @param point_alpha Point alpha transparency. Default `0.4`.
 #' @param raster_dpi DPI for rasterized points. Default `100`.
 #' @param label Column name whose values are drawn as labels on each point.
 #'   `NULL` omits labels.
@@ -956,7 +951,7 @@ plot_scatter <- function(df,
                          shuffle                = TRUE,
                          seed                   = 42,
                          point_size             = 0.5,
-                         alpha                  = 0.4,
+                         point_alpha            = 0.4,
                          raster_dpi             = 100,
                          label                  = NULL,
                          label_df               = data.frame(),
@@ -978,8 +973,7 @@ plot_scatter <- function(df,
                          title                  = "") {
 
   if (rasterize && !requireNamespace("ggrastr", quietly = TRUE))
-    stop("Package 'ggrastr' is required for rasterize = TRUE. ",
-         "Install with: install.packages('ggrastr')")
+    rlang::abort("Package 'ggrastr' is required for rasterize = TRUE. Install with: install.packages('ggrastr')")
 
   if (data.table::is.data.table(df)) df <- as.data.frame(df)
 
@@ -992,10 +986,7 @@ plot_scatter <- function(df,
     if (!is.null(colors) && color_type == "discrete" && !is.null(names(colors)))
       df[[color_by]] <- factor(df[[color_by]], levels = names(colors))
     if (is.null(colors) && color_type == "continuous")
-      colors <- tryCatch(
-        scales::dichromat_pal("DarkRedtoBlue.12")(12),
-        error = function(e) expresso_colors("diverging_bwr", n = 12)
-      )
+      colors <- .diverging_colors(12)
     if (color_type == "continuous") {
       lo <- stats::quantile(df[[color_by]], quantile_lower, na.rm = TRUE)
       hi <- stats::quantile(df[[color_by]], quantile_upper, na.rm = TRUE)
@@ -1024,9 +1015,9 @@ plot_scatter <- function(df,
   if (!is.null(color_by)) {
     col_sym <- rlang::sym(color_by)
     p <- p + .point_geom(ggplot2::aes(color = !!col_sym),
-                         size = point_size, stroke = 0, alpha = alpha, shape = 16)
+                         size = point_size, stroke = 0, alpha = point_alpha, shape = 16)
   } else {
-    p <- p + .point_geom(size = point_size, stroke = 0, alpha = alpha, shape = 16)
+    p <- p + .point_geom(size = point_size, stroke = 0, alpha = point_alpha, shape = 16)
   }
 
   p <- p +
@@ -1082,7 +1073,7 @@ plot_scatter <- function(df,
     lbl_sym <- rlang::sym(label)
     if (repel) {
       if (!requireNamespace("ggrepel", quietly = TRUE))
-        stop("Package 'ggrepel' is required for repel = TRUE")
+        rlang::abort("Package 'ggrepel' is required for repel = TRUE. Install with: install.packages('ggrepel')")
       p <- p + ggrepel::geom_label_repel(
         ggplot2::aes(label = !!lbl_sym),
         size = label_size, color = EXPRESSO_TEXT_COLOR,
@@ -1099,7 +1090,7 @@ plot_scatter <- function(df,
   if (nrow(label_df) > 0) {
     if (repel) {
       if (!requireNamespace("ggrepel", quietly = TRUE))
-        stop("Package 'ggrepel' is required for repel = TRUE")
+        rlang::abort("Package 'ggrepel' is required for repel = TRUE. Install with: install.packages('ggrepel')")
       p <- p + ggrepel::geom_text_repel(
         data = label_df,
         ggplot2::aes(x = x, y = y, label = labeltext),
@@ -1118,7 +1109,7 @@ plot_scatter <- function(df,
   # ── Correlation annotation ───────────────────────────────────────────────────
   if (add_cor) {
     if (!requireNamespace("ggpubr", quietly = TRUE))
-      stop("Package 'ggpubr' is required for add_cor = TRUE")
+      rlang::abort("Package 'ggpubr' is required for add_cor = TRUE. Install with: install.packages('ggpubr')")
     p <- p + ggpubr::stat_cor(
       method = "spearman", label.x.npc = 0, label.y.npc = 0.95,
       size = label_size, color = "grey67"
@@ -1491,10 +1482,10 @@ plot_forest <- function(datadf, boxsize = 1, color = "grey",
 plot_alluvial <- function(labels_df, cols, top_n_flows = 5000, min_count = 50,
                           stratum_width = 1/3, stratum_linewidth = 0.25) {
   if (!requireNamespace("ggalluvial", quietly = TRUE))
-    stop("Package 'ggalluvial' is required. Install with install.packages('ggalluvial').")
+    rlang::abort("Package 'ggalluvial' is required. Install with: install.packages('ggalluvial')")
 
   if (!requireNamespace("pals", quietly = TRUE))
-    stop("Package 'pals' is required for parula colors. Install with install.packages('pals').")
+    rlang::abort("Package 'pals' is required for parula colors. Install with: install.packages('pals')")
 
   labels_df <- as.data.frame(labels_df)
   stopifnot(all(cols %in% names(labels_df)))
@@ -1503,11 +1494,13 @@ plot_alluvial <- function(labels_df, cols, top_n_flows = 5000, min_count = 50,
   df <- labels_df[, cols, drop = FALSE]
   for (col in cols) df[[col]] <- as.character(df[[col]])
 
-  # Factor with numeric ordering where possible
+  # Factor with numeric ordering where possible (sort levels by their numeric
+  # interpretation; fall back to alphabetical for non-numeric columns)
   for (col in cols) {
-    vals <- suppressWarnings(as.numeric(df[[col]]))
-    if (!all(is.na(vals))) {
-      df[[col]] <- factor(df[[col]], levels = as.character(0:100))
+    uvals <- unique(df[[col]])
+    nvals <- suppressWarnings(as.numeric(uvals))
+    if (!any(is.na(nvals))) {
+      df[[col]] <- factor(df[[col]], levels = uvals[order(nvals)])
     } else {
       df[[col]] <- factor(df[[col]])
     }
@@ -1709,7 +1702,7 @@ plot_proportion_box <- function(df,
                                  point_alpha = 0.5,
                                  ylab        = "proportion") {
   if (!requireNamespace("ggbeeswarm", quietly = TRUE))
-    stop("Package 'ggbeeswarm' is required. Install with install.packages('ggbeeswarm').")
+    rlang::abort("Package 'ggbeeswarm' is required. Install with: install.packages('ggbeeswarm')")
 
   plot_df <- as.data.frame(data.table::as.data.table(df))
   x_sym   <- rlang::sym(group_col)
@@ -1765,7 +1758,7 @@ plot_proportion_box <- function(df,
 
   if (!is.null(comparisons)) {
     if (!requireNamespace("ggpubr", quietly = TRUE))
-      stop("Package 'ggpubr' is required for comparisons. Install with install.packages('ggpubr').")
+      rlang::abort("Package 'ggpubr' is required for comparisons. Install with: install.packages('ggpubr')")
     p <- p + ggpubr::stat_compare_means(
       comparisons  = comparisons,
       method       = "wilcox.test",

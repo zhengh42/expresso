@@ -187,3 +187,15 @@ mat_hclust <- function(mat,
 #' Clamp values to [lo, hi]
 #' @noRd
 .clamp <- function(x, lo, hi) pmin(pmax(x, lo), hi)
+
+#' Diverging blue-white-red palette with dichromat fallback
+#'
+#' Returns the 12-color DarkRedtoBlue palette from `scales::dichromat_pal()`
+#' when available; otherwise falls back to the built-in `"diverging_bwr"`.
+#' @noRd
+.diverging_colors <- function(n = 12) {
+  tryCatch(
+    scales::dichromat_pal("DarkRedtoBlue.12")(n),
+    error = function(e) expresso_colors("diverging_bwr", n = n)
+  )
+}

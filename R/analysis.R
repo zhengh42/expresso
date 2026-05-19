@@ -67,24 +67,19 @@ get_gene_scores <- function(mat,
     mat <- mat - min(mat, na.rm = TRUE)
 
   if (length(pos) >= 1 && length(neg) >= 1) {
-    scores <- apply(mat[pos, , drop = FALSE], 2, geom_mean, na.rm = TRUE) -
-              apply(mat[neg, , drop = FALSE], 2, geom_mean, na.rm = TRUE)
+    pos_scores <- apply(mat[pos, , drop = FALSE], 2, geom_mean, na.rm = TRUE)
+    neg_scores <- apply(mat[neg, , drop = FALSE], 2, geom_mean, na.rm = TRUE)
+    scores     <- pos_scores - neg_scores
+
+    # If only one side is NaN, fall back to the other side alone
+    pos_only <- is.nan(scores) & !is.nan(pos_scores) &  is.nan(neg_scores)
+    neg_only <- is.nan(scores) &  is.nan(pos_scores) & !is.nan(neg_scores)
+    scores[pos_only] <- pos_scores[pos_only]
+    scores[neg_only] <- neg_scores[neg_only]
   } else if (length(pos) >= 1) {
     scores <- apply(mat[pos, , drop = FALSE], 2, geom_mean, na.rm = TRUE)
   } else {
     scores <- -apply(mat[neg, , drop = FALSE], 2, geom_mean, na.rm = TRUE)
-  }
-
-  # Fix NaN entries (all up- or down-genes were zero/missing for a sample)
-  nan_idx <- which(is.nan(scores))
-  for (i in nan_idx) {
-    parts <- c(
-      if (length(pos) >= 1) geom_mean(mat[pos, i, drop = FALSE], na.rm = TRUE),
-      if (length(neg) >= 1) geom_mean(mat[neg, i, drop = FALSE], na.rm = TRUE)
-    )
-    parts <- parts[!is.nan(parts)]
-    if (length(parts) == 1) scores[i] <- parts
-    if (length(parts) == 2) scores[i] <- parts[1] - parts[2]
   }
 
   scores
@@ -566,10 +561,21 @@ meta_analysis <- function(datasets, method = "random",
   pooled_rows <- vector("list", length(common_genes))
   ds_rows     <- vector("list", length(common_genes))
 
+  # Precompute per-dataset sample-size vectors once (constant across genes)
+  n_total_vec <- vapply(ds_sizes, `[[`, integer(1L), "n_total")
+  n_case_vec  <- vapply(ds_sizes, `[[`, integer(1L), "n_case")
+  n_ctrl_vec  <- vapply(ds_sizes, `[[`, integer(1L), "n_ctrl")
+
+  # Precompute (gene x dataset) effect-size and variance matrices once instead
+  # of looking up `x$es[gene]` per gene per dataset inside the loop.
+  es_mat  <- vapply(es_list, function(x) x$es[common_genes],  numeric(length(common_genes)))
+  var_mat <- vapply(es_list, function(x) x$var[common_genes], numeric(length(common_genes)))
+  rownames(es_mat) <- rownames(var_mat) <- common_genes
+
   for (gi in seq_along(common_genes)) {
     gene     <- common_genes[gi]
-    es_vals  <- sapply(es_list, function(x) x$es[gene])
-    var_vals <- sapply(es_list, function(x) x$var[gene])
+    es_vals  <- es_mat[gi, ]
+    var_vals <- var_mat[gi, ]
     valid    <- is.finite(es_vals) & is.finite(var_vals) & var_vals > 0
 
     # Per-dataset stats (individual z-test for each study)
@@ -578,9 +584,9 @@ meta_analysis <- function(datasets, method = "random",
     ds_rows[[gi]] <- data.frame(
       gene     = gene,
       dataset  = ds_labels,
-      n_total  = vapply(ds_sizes, `[[`, integer(1L), "n_total"),
-      n_case   = vapply(ds_sizes, `[[`, integer(1L), "n_case"),
-      n_ctrl   = vapply(ds_sizes, `[[`, integer(1L), "n_ctrl"),
+      n_total  = n_total_vec,
+      n_case   = n_case_vec,
+      n_ctrl   = n_ctrl_vec,
       ES       = es_vals,
       SE       = se_vals,
       CI_lower = es_vals - 1.96 * se_vals,
@@ -802,8 +808,6 @@ meta_corr <- function(df, vars, batch = "batch",
 #'
 #' Fits a Cox model for every row (gene) of an expression matrix against a
 #' survival outcome. Supports optional covariates for multivariable adjustment.
-#' Results are returned as a named list — one element per gene — suitable for
-#' downstream reshaping into hazard ratio / p-value matrices.
 #'
 #' @param expr_matrix Numeric matrix of expression values, genes × samples.
 #'   Column names must match row names of `meta_df`.
@@ -823,19 +827,17 @@ meta_corr <- function(df, vars, batch = "batch",
 #'   or `"years"`. Used to convert `time_cutoff` from years to the native unit.
 #' @param conf.level Confidence level for hazard ratio CIs. Default `0.95`.
 #'
-#' @return A named list with one element per gene. Each element contains:
+#' @return A list with two elements (parallel to [meta_analysis()] /
+#'   [meta_corr()]):
 #'   \describe{
-#'     \item{`hr`}{Hazard ratio for the expression coefficient.}
-#'     \item{`hr_lo`, `hr_hi`}{Lower and upper CI bounds (HR scale).}
-#'     \item{`p_value`}{Wald test p-value for the expression coefficient.}
-#'     \item{`n`}{Number of samples used in the model.}
-#'     \item{`n_events`}{Number of events observed.}
-#'     \item{`covariates`}{Named list of covariate results (only when `covariates`
-#'       is non-NULL). Each element is a list with `hr`, `hr_lo`, `hr_hi`,
-#'       `p_value` for that covariate.}
+#'     \item{`summary`}{Data frame with one row per gene: `gene`, `hr`,
+#'       `hr_lo`, `hr_hi`, `p_value`, `n`, `n_events`. Genes whose Cox
+#'       fit failed (e.g. zero-variance expression, separation) get
+#'       all-`NA` rows.}
+#'     \item{`per_covariate`}{Data frame with one row per (gene, covariate):
+#'       `gene`, `covariate`, `hr`, `hr_lo`, `hr_hi`, `p_value`. `NULL`
+#'       when no `covariates` were specified.}
 #'   }
-#'   Genes where the model fails (e.g. zero-variance expression) are returned
-#'   with all-`NA` values.
 #' @export
 gene_cox <- function(expr_matrix, meta_df,
                      time_col, event_col,
@@ -845,7 +847,7 @@ gene_cox <- function(expr_matrix, meta_df,
                      test        = c("wald", "lrt"),
                      conf.level  = 0.95) {
   if (!requireNamespace("survival", quietly = TRUE))
-    stop("Package 'survival' is required. Install with install.packages('survival').")
+    rlang::abort("Package 'survival' is required. Install with: install.packages('survival')")
 
   time_unit <- match.arg(time_unit)
   test      <- match.arg(test)
@@ -966,7 +968,43 @@ gene_cox <- function(expr_matrix, meta_df,
     )
   })
   names(results) <- rownames(expr_matrix)
-  results
+
+  # ── Reshape into summary + per_covariate data frames ───────────────────────
+  gene_names <- rownames(expr_matrix)
+  summary_df <- data.frame(
+    gene     = gene_names,
+    hr       = vapply(results, `[[`, numeric(1L), "hr"),
+    hr_lo    = vapply(results, `[[`, numeric(1L), "hr_lo"),
+    hr_hi    = vapply(results, `[[`, numeric(1L), "hr_hi"),
+    p_value  = vapply(results, `[[`, numeric(1L), "p_value"),
+    n        = vapply(results, function(r) if (is.null(r$n))        NA_integer_ else as.integer(r$n),        integer(1L)),
+    n_events = vapply(results, function(r) if (is.null(r$n_events)) NA_integer_ else as.integer(r$n_events), integer(1L)),
+    stringsAsFactors = FALSE
+  )
+  rownames(summary_df) <- NULL
+
+  per_cov <- if (length(covariates) > 0L) {
+    rows <- lapply(gene_names, function(g) {
+      cv <- results[[g]]$covariates
+      if (is.null(cv)) return(NULL)
+      do.call(rbind, lapply(names(cv), function(v) {
+        data.frame(
+          gene      = g,
+          covariate = v,
+          hr        = cv[[v]]$hr,
+          hr_lo     = cv[[v]]$hr_lo,
+          hr_hi     = cv[[v]]$hr_hi,
+          p_value   = cv[[v]]$p_value,
+          stringsAsFactors = FALSE
+        )
+      }))
+    })
+    pc <- do.call(rbind, rows)
+    rownames(pc) <- NULL
+    pc
+  } else NULL
+
+  list(summary = summary_df, per_covariate = per_cov)
 }
 
 # ---------------------------------------------------------------------------
@@ -978,9 +1016,9 @@ gene_cox <- function(expr_matrix, meta_df,
 #' and DerSimonian-Laird random-effects models. The primary input is the named
 #' list produced by running [gene_cox()] separately for each cancer type.
 #'
-#' @param pan_cox Named list of Cox results. Outer names are cancer type labels;
-#'   each element is the named list returned by [gene_cox()]: one element per
-#'   gene/gene-set, each containing `hr`, `hr_lo`, `hr_hi`, and `p_value`.
+#' @param pan_cox Named list of Cox results, one element per cancer type.
+#'   Each element is the list returned by [gene_cox()] (i.e. has a `$summary`
+#'   data frame with columns `gene`, `hr`, `hr_lo`, `hr_hi`, `p_value`).
 #' @param method Pooling method: `"random"` (DerSimonian-Laird, default) or
 #'   `"fixed"` (inverse-variance).
 #' @param conf.level Confidence level for the pooled HR interval. Default
@@ -1006,28 +1044,35 @@ meta_pan_cox <- function(pan_cox,
                          cox_conf.level = 0.95) {
   method       <- match.arg(method)
   cancer_types <- names(pan_cox)
-  gene_sets    <- unique(unlist(lapply(pan_cox, names)))
 
   z_cox <- stats::qnorm((1 + cox_conf.level) / 2)  # to recover SE from stored CIs
   z_out <- stats::qnorm((1 + conf.level) / 2)       # for output CIs
 
   # ── Build per-cancer long data frame ────────────────────────────────────────
+  # Each pan_cox[[ct]] is a gene_cox() result: list(summary, per_covariate).
   per_cancer_rows <- lapply(cancer_types, function(ct) {
-    lapply(gene_sets, function(gs) {
-      r <- pan_cox[[ct]][[gs]]
-      if (is.null(r)) return(NULL)
-      log_hr   <- log(r$hr)
-      se_loghr <- if (!is.na(r$hr_lo) && !is.na(r$hr_hi) &&
-                      r$hr_lo > 0 && r$hr_hi > 0)
-        (log(r$hr_hi) - log(r$hr_lo)) / (2 * z_cox) else NA_real_
-      data.frame(cancer = ct, gene_set = gs,
-                 hr = r$hr, hr_lo = r$hr_lo, hr_hi = r$hr_hi,
-                 p_value = r$p_value, log_hr = log_hr, se_loghr = se_loghr,
-                 stringsAsFactors = FALSE)
-    })
+    summ <- pan_cox[[ct]]$summary
+    if (is.null(summ) || !is.data.frame(summ))
+      rlang::abort(paste0("`pan_cox[['", ct, "']]` does not look like a gene_cox() result ",
+                          "(missing `$summary` data frame)."))
+    log_hr   <- log(summ$hr)
+    se_loghr <- ifelse(!is.na(summ$hr_lo) & !is.na(summ$hr_hi) &
+                       summ$hr_lo > 0 & summ$hr_hi > 0,
+                       (log(summ$hr_hi) - log(summ$hr_lo)) / (2 * z_cox),
+                       NA_real_)
+    data.frame(cancer   = ct,
+               gene_set = summ$gene,
+               hr       = summ$hr,
+               hr_lo    = summ$hr_lo,
+               hr_hi    = summ$hr_hi,
+               p_value  = summ$p_value,
+               log_hr   = log_hr,
+               se_loghr = se_loghr,
+               stringsAsFactors = FALSE)
   })
-  per_cancer <- do.call(rbind, do.call(c, per_cancer_rows))
+  per_cancer <- do.call(rbind, per_cancer_rows)
   rownames(per_cancer) <- NULL
+  gene_sets  <- unique(per_cancer$gene_set)
 
   # ── Meta-analyze each gene set ───────────────────────────────────────────────
   summary_rows <- lapply(gene_sets, function(gs) {
@@ -1156,7 +1201,7 @@ vst_counts <- function(mat, min_count = 1, min_frac = 0.6,
                         blind = TRUE, fit_type = "parametric",
                         size_factor_type = "ratio") {
   if (!requireNamespace("DESeq2", quietly = TRUE))
-    stop("Package 'DESeq2' is required. Install with BiocManager::install('DESeq2').")
+    rlang::abort("Package 'DESeq2' is required. Install with: BiocManager::install('DESeq2')")
   if (!is.matrix(mat) && !is.data.frame(mat))
     stop("`mat` must be a matrix or data frame.")
   if (min_frac < 0 || min_frac > 1)
