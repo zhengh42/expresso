@@ -2,7 +2,7 @@
 # Gene score computation
 # ---------------------------------------------------------------------------
 
-#' Geometric mean
+#' Geometric mean 
 #'
 #' Computes the geometric mean using the log-sum method to avoid numerical
 #' overflow. Zeros are excluded from the log sum but included in the
@@ -89,21 +89,160 @@ get_gene_scores <- function(mat,
 # Matrix utilities
 # ---------------------------------------------------------------------------
 
-#' Collapse duplicate rows by averaging
+#' Per-sample percentage of counts from gene sets (mito / ribo / hemoglobin / ...)
+#'
+#' For each sample (column of `mat`), computes the percentage of total counts
+#' contributed by genes matching one or more user-defined feature sets. By
+#' default returns mitochondrial, ribosomal-protein, hemoglobin, and rRNA
+#' percentages using human gene-symbol regexes; supply `features` to override
+#' (e.g. for mouse, use lowercase patterns).
+#'
+#' Note on overlaps: `pct_ribo` covers cytoplasmic ribosomal *protein* genes
+#' (`RPS*` / `RPL*`), while `pct_rrna` covers nuclear-encoded ribosomal *RNA*
+#' genes (`RNA5S*`, `RNA5-8S*`, `RNA18S*`, `RNA28S*`, `RNA45S*`).
+#' Mitochondrial rRNAs (`MT-RNR1/2`) are counted under `pct_mito`.
+#'
+#' @param mat A numeric counts matrix with genes as rows (rownames = gene
+#'   symbols or ids) and samples as columns. Negative values are not allowed.
+#' @param features Named list of feature sets. Each element is either a regex
+#'   string matched against `rownames(mat)`, or a character vector of explicit
+#'   gene names. List names become column names in the output (e.g.
+#'   `"pct_mito"`).
+#' @param ignore_case Logical. Case-insensitive regex matching. Default `FALSE`.
+#' @param return Either `"data.frame"` (default; long-friendly with a `sample`
+#'   column) or `"matrix"` (samples x features numeric matrix).
+#'
+#' @return A data frame or matrix of percentages (0-100), one row per sample
+#'   and one column per entry in `features`. An attribute `"matched"` lists
+#'   the matched gene names per feature set for inspection.
+#' @export
+pct_counts_per_sample <- function(mat,
+                                  features = list(
+                                    pct_mito = "^MT-",
+                                    pct_ribo = "^RP[SL]",
+                                    pct_hb   = "^HB[ABDEGMQZ][0-9]?$",
+                                    pct_rrna = "^RNA(5S|5-8S|18S|28S|45S)"
+                                  ),
+                                  ignore_case = FALSE,
+                                  return      = c("data.frame", "matrix")) {
+  return <- match.arg(return)
+  if (is.null(rownames(mat))) stop("`mat` must have rownames (gene names).")
+  if (!is.list(features) || is.null(names(features)) || any(!nzchar(names(features))))
+    stop("`features` must be a named list.")
+  if (any(mat < 0, na.rm = TRUE)) stop("`mat` contains negative values.")
+
+  total <- colSums(mat, na.rm = TRUE)
+
+  matched <- lapply(features, function(f) {
+    # Length-1 character is treated as a regex; longer vectors as gene lists
+    if (is.character(f) && length(f) == 1) {
+      grep(f, rownames(mat), value = TRUE, ignore.case = ignore_case)
+    } else {
+      intersect(as.character(f), rownames(mat))
+    }
+  })
+
+  pct <- vapply(matched, function(g) {
+    if (length(g) == 0) return(rep(0, ncol(mat)))
+    sub_sums <- colSums(mat[g, , drop = FALSE], na.rm = TRUE)
+    100 * sub_sums / total
+  }, numeric(ncol(mat)))
+
+  # Single sample collapses to a vector; restore matrix shape
+  if (is.null(dim(pct))) pct <- matrix(pct, nrow = ncol(mat),
+                                       dimnames = list(colnames(mat), names(features)))
+  rownames(pct) <- colnames(mat)
+
+  if (return == "matrix") {
+    attr(pct, "matched") <- matched
+    return(pct)
+  }
+  out <- data.frame(sample = rownames(pct), pct, row.names = NULL,
+                    check.names = FALSE, stringsAsFactors = FALSE)
+  attr(out, "matched") <- matched
+  out
+}
+
+# ---------------------------------------------------------------------------
+
+#' Rename matrix rows via an annotation table, collapsing duplicates
+#'
+#' Trims a version suffix from the row names of `mat` (e.g.
+#' `ENSG00000000003.15` -> `ENSG00000000003`), looks up a replacement label in
+#' `annot[[key_col]]` -> `annot[[value_col]]` (e.g. ENSEMBL id -> gene name),
+#' and collapses rows that map to the same label by mean or geometric mean.
+#'
+#' @param mat        A numeric matrix with named rows (e.g. counts, TPM).
+#' @param annot      A data frame / data.table with the lookup columns below.
+#' @param key_col    Column in `annot` matched against the (trimmed) row names
+#'   of `mat`. Default `"idshort"`.
+#' @param value_col  Column in `annot` providing the new row name. Default
+#'   `"name"`.
+#' @param trim       Regex applied via [base::sub()] to row names of `mat`
+#'   before matching, or `NULL` to skip trimming. Default `"\\..*$"` strips an
+#'   ENSEMBL-style version suffix.
+#' @param agg        Aggregation for rows that collapse to the same
+#'   `value_col`: `"mean"` (default) or `"geom_mean"` (see [geom_mean()]).
+#' @param drop_unmatched Logical. Drop rows whose trimmed id is missing from
+#'   `annot[[key_col]]` or whose `value_col` value is `NA`/empty. Default `TRUE`.
+#'
+#' @return A numeric matrix with rows named by `annot[[value_col]]`.
+#' @export
+rename_rows_by_annotation <- function(mat,
+                                      annot,
+                                      key_col        = "idshort",
+                                      value_col      = "name",
+                                      trim           = "\\..*$",
+                                      agg            = c("mean", "geom_mean"),
+                                      drop_unmatched = TRUE) {
+  agg <- match.arg(agg)
+  if (is.null(rownames(mat))) stop("`mat` must have rownames.")
+  annot <- as.data.frame(annot)
+  .check_cols(annot, c(key_col, value_col), arg_name = "annot")
+
+  ids <- rownames(mat)
+  if (!is.null(trim)) ids <- sub(trim, "", ids)
+
+  # Build id -> label lookup; keep first non-NA label per id to be deterministic
+  k <- as.character(annot[[key_col]])
+  v <- as.character(annot[[value_col]])
+  ok <- !is.na(k) & nzchar(k)
+  k <- k[ok]; v <- v[ok]
+  lut <- v[!duplicated(k)]
+  names(lut) <- k[!duplicated(k)]
+
+  new_keys <- lut[ids]
+  if (drop_unmatched) {
+    keep <- !is.na(new_keys) & nzchar(new_keys)
+    if (!any(keep)) stop("No rows of `mat` matched `annot[[\"", key_col, "\"]]`.")
+    mat <- mat[keep, , drop = FALSE]
+    new_keys <- new_keys[keep]
+  }
+
+  collapse_duplicate_rows(mat, new_keys, agg = agg)
+}
+
+# ---------------------------------------------------------------------------
+
+#' Collapse duplicate rows
 #'
 #' Given a genes \eqn{\times} samples matrix and a key vector of target row
 #' names, rows sharing the same key are collapsed into a single row by column-
-#' wise averaging. Within each duplicate group, `NA` values are first imputed
-#' with the within-group column mean before averaging. Rows whose key is `NA`
-#' are removed.
+#' wise aggregation. With the default `agg = "mean"`, `NA` values within a
+#' duplicate group are first imputed with the within-group column mean before
+#' averaging; with `agg = "geom_mean"`, [geom_mean()] is applied per column
+#' with `na.rm = TRUE`. Rows whose key is `NA` are removed.
 #'
 #' @param mat A numeric matrix with named rows.
 #' @param keys Character vector of length `nrow(mat)` giving the target row
 #'   name for each row. Rows with the same key value are merged.
+#' @param agg Aggregation for duplicate groups: `"mean"` (default) or
+#'   `"geom_mean"` (see [geom_mean()]).
 #'
 #' @return A numeric matrix with unique, non-`NA` row names.
 #' @export
-collapse_duplicate_rows <- function(mat, keys) {
+collapse_duplicate_rows <- function(mat, keys, agg = c("mean", "geom_mean")) {
+  agg <- match.arg(agg)
   stopifnot(length(keys) == nrow(mat))
   if (!anyDuplicated(keys)) return(mat)
 
@@ -114,16 +253,20 @@ collapse_duplicate_rows <- function(mat, keys) {
   unique_mat           <- mat[!is_dup, , drop = FALSE]
   rownames(unique_mat) <- as.character(keys[!is_dup])
 
-  # Duplicate groups: impute NA within group then average
   merged <- do.call(rbind, lapply(dup_vals, function(val) {
     rows <- mat[which(keys == val), , drop = FALSE]
-    if (anyNA(rows)) {
-      rows <- apply(rows, 2, function(col) {
-        col[is.na(col)] <- mean(col, na.rm = TRUE)
-        col
-      })
+    if (agg == "mean") {
+      # Impute within-group NA with column mean then average
+      if (anyNA(rows)) {
+        rows <- apply(rows, 2, function(col) {
+          col[is.na(col)] <- mean(col, na.rm = TRUE)
+          col
+        })
+      }
+      Matrix::colMeans(rows)
+    } else {
+      apply(rows, 2, geom_mean, na.rm = TRUE)
     }
-    colMeans(rows)
   }))
   rownames(merged) <- dup_vals
 
