@@ -5,13 +5,15 @@
 **expresso** is a toolkit for transcriptome data analysis spanning
 quality control, count-matrix preprocessing, gene-level meta-analysis,
 and publication-ready visualization. It provides a consistent layer over
-established tools (DESeq2, Seurat, edgeR) and works with either their
+established tools (DESeq2, Seurat, DESeq2) and works with either their
 native objects or plain data frames.
 
 This vignette covers the visualization layer. For the meta-analysis
 toolkit (case/control, continuous, correlation, and survival pooling)
-see
-[`vignette("meta-analysis", package = "expresso")`](https://zhengh42.github.io/expresso/articles/meta-analysis.md).
+see the [Gene-level
+meta-analysis](https://zhengh42.github.io/expresso/articles/meta-analysis.md)
+vignette
+([`vignette("meta-analysis", package = "expresso")`](https://zhengh42.github.io/expresso/articles/meta-analysis.md)).
 
 Core plotting functions:
 
@@ -23,6 +25,7 @@ Core plotting functions:
 | [`plot_heatmap()`](https://zhengh42.github.io/expresso/reference/plot_heatmap.md) | Gene expression heatmap |
 | [`plot_forest()`](https://zhengh42.github.io/expresso/reference/plot_forest.md) | Forest plot of meta-analysis results |
 | [`plot_dimred()`](https://zhengh42.github.io/expresso/reference/plot_dimred.md) | UMAP / t-SNE scatter for single-cell data |
+| [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md) | Configurable single-cell embedding scatter |
 | [`plot_violin()`](https://zhengh42.github.io/expresso/reference/plot_violin.md) | Violin plot by cluster / group |
 | [`plot_dotplot()`](https://zhengh42.github.io/expresso/reference/plot_dotplot.md) | Dot plot of marker genes across clusters |
 
@@ -54,13 +57,14 @@ ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
 
 ![](expresso_files/figure-html/dark-theme-1.png)
 
-Available palettes:
+Example palettes:
 
 ``` r
 
-par(mfrow = c(1, 3))
-image(matrix(seq_len(9)), col = expresso_colors("diverging_bwr"),   main = "diverging_bwr")
-image(matrix(seq_len(9)), col = expresso_colors("sequential_blue"), main = "sequential_blue")
+par(mfrow = c(2, 2))
+image(matrix(seq_len(10)), col = expresso_colors("categorical"),   main = "categorical")
+image(matrix(seq_len(13)), col = expresso_colors("diverging_bwr"),   main = "diverging_bwr")
+image(matrix(seq_len(9)), col = expresso_colors("sequential_red"), main = "sequential_red")
 image(matrix(seq_len(9)), col = expresso_colors("ylgnbu"),          main = "ylgnbu")
 ```
 
@@ -136,16 +140,28 @@ frames** (for backends like Scanpy outputs imported as tables).
 ``` r
 
 set.seed(99)
+# Eight well-separated clusters, each enriched for one canonical marker gene:
+# T cells (CD3D), monocytes (CD14), B cells (CD19), neutrophils (FCGR3B),
+# platelets (PF4), erythrocytes (HBA1), plasma cells (CD38) and NK/CTL (PRF1).
+markers <- c("CD3D", "CD14", "CD19", "FCGR3B", "PF4", "HBA1", "CD38", "PRF1")
+per     <- 350
+ang     <- head(seq(0, 2 * pi, length.out = length(markers) + 1), -1)
+centres <- cbind(6 * cos(ang), 6 * sin(ang))    # cluster centres on a ring
+cl      <- rep(seq_along(markers), each = per)
+
 sc_df <- data.frame(
-  UMAP_1  = rnorm(2000),
-  UMAP_2  = rnorm(2000),
-  cluster = sample(paste0("C", 1:8), 2000, replace = TRUE),
-  CD3D    = c(rgamma(1000, 2), rep(0, 1000)),
-  CD8A    = c(rep(0, 1000), rgamma(1000, 2))
+  UMAP_1  = rnorm(length(cl), centres[cl, 1], 0.8),
+  UMAP_2  = rnorm(length(cl), centres[cl, 2], 0.8),
+  cluster = factor(paste0("C", cl))
 )
+for (i in seq_along(markers)) {
+  expr          <- rgamma(length(cl), shape = 0.4, rate = 4)  # low background
+  expr[cl == i] <- rgamma(per, shape = 4, rate = 1)           # enriched in cluster i
+  sc_df[[markers[i]]] <- expr
+}
 
 plot_dimred(sc_df, x = "UMAP_1", y = "UMAP_2",
-            color_by = "cluster", label = TRUE,
+            color_by = "cluster", label = TRUE, point_size = 1,
             title = "UMAP colored by cluster")
 ```
 
@@ -158,16 +174,62 @@ Colour the embedding by a gene’s expression via `color_by`:
 ``` r
 
 plot_dimred(sc_df, x = "UMAP_1", y = "UMAP_2",
-            color_by = "CD3D", title = "CD3D expression")
+            color_by = "CD3D", point_size = 1, title = "CD3D") +
+  theme(plot.title = element_text(face = "italic"))
 ```
 
 ![](expresso_files/figure-html/feature-plot-1.png)
+
+### Embedding scatter with `plot_scatter()`
+
+[`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md)
+is the general-purpose embedding scatter used for most single-cell
+plots. Compared with the
+[`plot_dimred()`](https://zhengh42.github.io/expresso/reference/plot_dimred.md)
+convenience wrapper it gives finer control: explicit `x`/`y` columns,
+quantile-clamped continuous colours (`quantile_lower`/`quantile_upper`),
+row shuffling to avoid overplotting bias, faceting, and point
+rasterization for large cell numbers.
+
+Discrete colouring uses the expresso `categorical` palette by default
+(pass a named vector to `colors` to override):
+
+``` r
+
+plot_scatter(sc_df, x = "UMAP_1", y = "UMAP_2",
+             color_by = "cluster", color_type = "discrete",
+             rasterize = FALSE, axis_labels = TRUE, point_size = 1,
+             label = TRUE, repel = TRUE,
+             title = "UMAP colored by cluster")
+```
+
+![](expresso_files/figure-html/scatter-cluster-1.png)
+
+Colour by a continuous feature instead — outliers are clamped to the
+1st/99th percentiles so a few high-expressing cells don’t wash out the
+scale:
+
+``` r
+
+plot_scatter(sc_df, x = "UMAP_1", y = "UMAP_2",
+             color_by = "CD14", color_type = "continuous",
+             rasterize = FALSE, axis_labels = TRUE, point_size = 1,
+             title = "CD14") +
+  theme(plot.title = element_text(face = "italic"))
+```
+
+![](expresso_files/figure-html/scatter-feature-1.png)
+
+For datasets with many thousands of cells keep the default
+`rasterize = TRUE` (requires the `ggrastr` package) to render the point
+layer as a raster image, keeping the resulting figure small and fast.
 
 ### Violin plot
 
 ``` r
 
-plot_violin(sc_df, features = c("CD3D", "CD8A"), group_by = "cluster")
+plot_violin(sc_df, features = c("CD3D", "CD14", "CD19"), group_by = "cluster") +
+  theme(strip.text = element_text(face = "italic"))
 ```
 
 ![](expresso_files/figure-html/violin-1.png)
@@ -176,8 +238,9 @@ plot_violin(sc_df, features = c("CD3D", "CD8A"), group_by = "cluster")
 
 ``` r
 
-markers <- c("CD3D", "CD8A")
-plot_dotplot(sc_df, features = markers, group_by = "cluster")
+# `markers` is the eight marker genes defined above; each is specific to one
+# cluster, so the dot plot shows a clean diagonal of expression.
+plot_dotplot(sc_df, features = markers, group_by = "cluster", dot_scale = 6)
 ```
 
 ![](expresso_files/figure-html/dotplot-1.png)

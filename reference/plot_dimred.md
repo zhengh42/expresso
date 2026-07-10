@@ -1,7 +1,18 @@
 # Dimensionality reduction scatter plot
 
 Plots cells on a 2-D embedding (UMAP, t-SNE, PCA, or any 2-column
-layout), colored by a metadata variable.
+layout), colored by a metadata variable. This is a Seurat-aware
+convenience wrapper around
+[`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md):
+it extracts the embedding and metadata, applies the axis-free embedding
+preset (the light
+[`theme_expresso()`](https://zhengh42.github.io/expresso/reference/theme_expresso.md)),
+and adds cluster-centroid labels, while delegating the point rendering
+and colour scales to
+[`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md)
+so the two stay visually consistent (including the default palettes).
+Continuous features use a light-grey-to-red gradient with
+quantile-clamped colours; discrete labels use the `categorical` palette.
 
 ## Usage
 
@@ -14,9 +25,11 @@ plot_dimred(
   x = "UMAP_1",
   y = "UMAP_2",
   point_size = 0.5,
-  point_alpha = 0.8,
+  point_alpha = 0.4,
   label = FALSE,
   label_size = 4,
+  label_fontface = "plain",
+  repel = TRUE,
   title = NULL,
   legend_title = NULL,
   rasterize = FALSE
@@ -61,7 +74,8 @@ plot_dimred(
 
 - point_alpha:
 
-  Alpha transparency. Default `0.8`.
+  Alpha transparency. Default `0.4` (matches
+  [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md)).
 
 - label:
 
@@ -70,6 +84,16 @@ plot_dimred(
 - label_size:
 
   Label text size. Default `4`.
+
+- label_fontface:
+
+  Font face for centroid labels. Default `"plain"` (matches
+  [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md)).
+
+- repel:
+
+  Use [ggrepel](https://ggrepel.slowkow.com/reference/ggrepel.html) to
+  keep centroid labels from overlapping. Default `TRUE`.
 
 - title:
 

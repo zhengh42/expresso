@@ -68,12 +68,14 @@ and Spearman correlation annotation.</p>
 <span>  point_size <span class="op">=</span> <span class="fl">0.5</span>,</span>
 <span>  point_alpha <span class="op">=</span> <span class="fl">0.4</span>,</span>
 <span>  raster_dpi <span class="op">=</span> <span class="fl">100</span>,</span>
-<span>  label <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  label <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  label_df <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  label_size <span class="op">=</span> <span class="fl">2</span>,</span>
 <span>  label_fontface <span class="op">=</span> <span class="st">"plain"</span>,</span>
+<span>  label_alpha <span class="op">=</span> <span class="fl">0.8</span>,</span>
 <span>  repel <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  add_cor <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  cor_size <span class="op">=</span> <span class="fl">3</span>,</span>
 <span>  legend_ncol <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  legend_point_size <span class="op">=</span> <span class="fl">2</span>,</span>
 <span>  facet_nrow <span class="op">=</span> <span class="fl">1</span>,</span>
@@ -83,6 +85,7 @@ and Spearman correlation annotation.</p>
 <span>  show_axis <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  grid <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"both"</span>, <span class="st">"x"</span>, <span class="st">"y"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  show_facet_label <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  axis_labels <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  xlab <span class="op">=</span> <span class="st">""</span>,</span>
 <span>  ylab <span class="op">=</span> <span class="st">""</span>,</span>
 <span>  title <span class="op">=</span> <span class="st">""</span></span>
@@ -121,9 +124,11 @@ produces a single panel.</p></dd>
 
 <dt id="arg-colors">colors<a class="anchor" aria-label="anchor" href="#arg-colors"></a></dt>
 <dd><p>Colour vector. For continuous: a gradient palette. For
-discrete: a named vector whose names match factor levels. Defaults to
-the expresso <code>diverging_bwr</code> palette (see <code><a href="expresso_colors.html">expresso_colors()</a></code>) when
-continuous.</p></dd>
+discrete: a named vector whose names match factor levels. When <code>NULL</code>
+(default), continuous colouring uses a light-grey-to-red gradient
+(<code>c("grey88", expresso_colors("sequential_red"))</code>) and discrete colouring
+uses the <code>categorical</code> palette (one colour per level; see
+<code><a href="expresso_colors.html">expresso_colors()</a></code>).</p></dd>
 
 
 <dt id="arg-na-color">na_color<a class="anchor" aria-label="anchor" href="#arg-na-color"></a></dt>
@@ -158,13 +163,15 @@ bias. Default <code>TRUE</code>.</p></dd>
 
 
 <dt id="arg-label">label<a class="anchor" aria-label="anchor" href="#arg-label"></a></dt>
-<dd><p>Column name whose values are drawn as labels on each point.
-<code>NULL</code> omits labels.</p></dd>
+<dd><p>Logical; draw labels on the plot. When <code>label_df</code> is supplied
+those points are labelled; otherwise one cluster-centroid label per discrete
+<code>color_by</code> group is placed at that group's median position. Requires a
+discrete <code>color_by</code> for the auto-generated labels. Default <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-label-df">label_df<a class="anchor" aria-label="anchor" href="#arg-label-df"></a></dt>
 <dd><p>Data frame with columns <code>x</code>, <code>y</code>, <code>labeltext</code> for manual
-label placement.</p></dd>
+label placement (drawn when <code>label = TRUE</code>).</p></dd>
 
 
 <dt id="arg-label-size">label_size<a class="anchor" aria-label="anchor" href="#arg-label-size"></a></dt>
@@ -172,7 +179,12 @@ label placement.</p></dd>
 
 
 <dt id="arg-label-fontface">label_fontface<a class="anchor" aria-label="anchor" href="#arg-label-fontface"></a></dt>
-<dd><p>Font face for labels. Default <code>"plain"</code>.</p></dd>
+<dd><p>Font face for all labels (both <code>label_df</code> and the
+auto-generated cluster-centroid labels). Default <code>"plain"</code>.</p></dd>
+
+
+<dt id="arg-label-alpha">label_alpha<a class="anchor" aria-label="anchor" href="#arg-label-alpha"></a></dt>
+<dd><p>Opacity of the label text. Default <code>0.8</code>.</p></dd>
 
 
 <dt id="arg-repel">repel<a class="anchor" aria-label="anchor" href="#arg-repel"></a></dt>
@@ -182,6 +194,11 @@ label placement.</p></dd>
 <dt id="arg-add-cor">add_cor<a class="anchor" aria-label="anchor" href="#arg-add-cor"></a></dt>
 <dd><p>Overlay Spearman correlation via <code><a href="https://rpkgs.datanovia.com/ggpubr/reference/stat_cor.html" class="external-link">ggpubr::stat_cor()</a></code>.
 Default <code>FALSE</code>.</p></dd>
+
+
+<dt id="arg-cor-size">cor_size<a class="anchor" aria-label="anchor" href="#arg-cor-size"></a></dt>
+<dd><p>Text size for the <code>add_cor</code> correlation annotation.
+Default <code>3</code>.</p></dd>
 
 
 <dt id="arg-legend-ncol">legend_ncol<a class="anchor" aria-label="anchor" href="#arg-legend-ncol"></a></dt>
@@ -225,12 +242,21 @@ Passed through to <code><a href="theme_expresso.html">theme_expresso()</a></code
 through to <code><a href="theme_expresso.html">theme_expresso()</a></code>.</p></dd>
 
 
+<dt id="arg-axis-labels">axis_labels<a class="anchor" aria-label="anchor" href="#arg-axis-labels"></a></dt>
+<dd><p>Logical; draw the x/y axis titles (<code>xlab</code>/<code>ylab</code>).
+Default <code>FALSE</code> — embeddings and most scatters read better without them.
+Requires <code>show_axis = TRUE</code>; when <code>show_axis = FALSE</code> the axis title
+element is blanked and the titles are hidden regardless of this setting.</p></dd>
+
+
 <dt id="arg-xlab">xlab<a class="anchor" aria-label="anchor" href="#arg-xlab"></a></dt>
-<dd><p>X-axis label. Default <code>""</code>.</p></dd>
+<dd><p>X-axis label. Shown only when <code>axis_labels = TRUE</code>; the default
+<code>""</code> then falls back to the <code>x</code> column name.</p></dd>
 
 
 <dt id="arg-ylab">ylab<a class="anchor" aria-label="anchor" href="#arg-ylab"></a></dt>
-<dd><p>Y-axis label. Default <code>""</code>.</p></dd>
+<dd><p>Y-axis label. Shown only when <code>axis_labels = TRUE</code>; the default
+<code>""</code> then falls back to the <code>y</code> column name.</p></dd>
 
 
 <dt id="arg-title">title<a class="anchor" aria-label="anchor" href="#arg-title"></a></dt>

@@ -25,12 +25,14 @@ plot_scatter(
   point_size = 0.5,
   point_alpha = 0.4,
   raster_dpi = 100,
-  label = NULL,
+  label = FALSE,
   label_df = data.frame(),
   label_size = 2,
   label_fontface = "plain",
+  label_alpha = 0.8,
   repel = FALSE,
   add_cor = FALSE,
+  cor_size = 3,
   legend_ncol = 1,
   legend_point_size = 2,
   facet_nrow = 1,
@@ -40,6 +42,7 @@ plot_scatter(
   show_axis = TRUE,
   grid = c("both", "x", "y", "none"),
   show_facet_label = TRUE,
+  axis_labels = FALSE,
   xlab = "",
   ylab = "",
   title = ""
@@ -77,10 +80,11 @@ plot_scatter(
 - colors:
 
   Colour vector. For continuous: a gradient palette. For discrete: a
-  named vector whose names match factor levels. Defaults to the expresso
-  `diverging_bwr` palette (see
-  [`expresso_colors()`](https://zhengh42.github.io/expresso/reference/expresso_colors.md))
-  when continuous.
+  named vector whose names match factor levels. When `NULL` (default),
+  continuous colouring uses a light-grey-to-red gradient
+  (`c("grey88", expresso_colors("sequential_red"))`) and discrete
+  colouring uses the `categorical` palette (one colour per level; see
+  [`expresso_colors()`](https://zhengh42.github.io/expresso/reference/expresso_colors.md)).
 
 - na_color:
 
@@ -114,13 +118,15 @@ plot_scatter(
 
 - label:
 
-  Column name whose values are drawn as labels on each point. `NULL`
-  omits labels.
+  Logical; draw labels on the plot. When `label_df` is supplied those
+  points are labelled; otherwise one cluster-centroid label per discrete
+  `color_by` group is placed at that group's median position. Requires a
+  discrete `color_by` for the auto-generated labels. Default `FALSE`.
 
 - label_df:
 
   Data frame with columns `x`, `y`, `labeltext` for manual label
-  placement.
+  placement (drawn when `label = TRUE`).
 
 - label_size:
 
@@ -128,7 +134,12 @@ plot_scatter(
 
 - label_fontface:
 
-  Font face for labels. Default `"plain"`.
+  Font face for all labels (both `label_df` and the auto-generated
+  cluster-centroid labels). Default `"plain"`.
+
+- label_alpha:
+
+  Opacity of the label text. Default `0.8`.
 
 - repel:
 
@@ -140,6 +151,10 @@ plot_scatter(
   Overlay Spearman correlation via
   [`ggpubr::stat_cor()`](https://rpkgs.datanovia.com/ggpubr/reference/stat_cor.html).
   Default `FALSE`.
+
+- cor_size:
+
+  Text size for the `add_cor` correlation annotation. Default `3`.
 
 - legend_ncol:
 
@@ -184,13 +199,22 @@ plot_scatter(
   Show facet strip labels. Default `TRUE`. Passed through to
   [`theme_expresso()`](https://zhengh42.github.io/expresso/reference/theme_expresso.md).
 
+- axis_labels:
+
+  Logical; draw the x/y axis titles (`xlab`/`ylab`). Default `FALSE` —
+  embeddings and most scatters read better without them. Requires
+  `show_axis = TRUE`; when `show_axis = FALSE` the axis title element is
+  blanked and the titles are hidden regardless of this setting.
+
 - xlab:
 
-  X-axis label. Default `""`.
+  X-axis label. Shown only when `axis_labels = TRUE`; the default `""`
+  then falls back to the `x` column name.
 
 - ylab:
 
-  Y-axis label. Default `""`.
+  Y-axis label. Shown only when `axis_labels = TRUE`; the default `""`
+  then falls back to the `y` column name.
 
 - title:
 

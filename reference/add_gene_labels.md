@@ -15,7 +15,8 @@ add_gene_labels(
   y_col = "neg_log10_padj",
   n = 10,
   size = 3,
-  color = "grey20"
+  color = "grey20",
+  fontface = "italic"
 )
 ```
 
@@ -53,6 +54,11 @@ add_gene_labels(
 - color:
 
   Text color. Default `"grey20"`.
+
+- fontface:
+
+  Font face for the labels. Default `"italic"` (the usual convention for
+  gene symbols).
 
 ## Value
 

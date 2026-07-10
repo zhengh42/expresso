@@ -16,7 +16,8 @@ plot_violin(
   point_size = 0.3,
   point_alpha = 0.3,
   ncol = 1,
-  colors = NULL
+  colors = NULL,
+  x_angle = 0
 )
 ```
 
@@ -62,6 +63,11 @@ plot_violin(
 - colors:
 
   Named character vector or `NULL` to use expresso palette.
+
+- x_angle:
+
+  Angle (degrees) for the x-axis group labels. Default `0` (horizontal).
+  Non-zero angles are right-justified.
 
 ## Value
 

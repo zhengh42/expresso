@@ -18,8 +18,8 @@ plot_volcano(
   point_alpha = 0.7,
   title = NULL,
   subtitle = NULL,
-  xlab = "log<U+2082> fold change",
-  ylab = "-log<U+2081><U+2080> adjusted p-value",
+  xlab = "log2 fold change",
+  ylab = "-log10 adjusted p-value",
   add_cutoff_lines = TRUE
 )
 ```
@@ -71,11 +71,11 @@ plot_volcano(
 
 - xlab:
 
-  X-axis label. Default `"log\u2082 fold change"`.
+  X-axis label. Default `"log2 fold change"`.
 
 - ylab:
 
-  Y-axis label. Default `"-log\u2081\u2080 adjusted p-value"`.
+  Y-axis label. Default `"-log10 adjusted p-value"`.
 
 - add_cutoff_lines:
 
