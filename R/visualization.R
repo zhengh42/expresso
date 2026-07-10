@@ -248,7 +248,7 @@ plot_ma <- function(data,
 
   data <- data[!is.na(data$.mean) & !is.na(data$.fc), ]
 
-  xlab <- if (log_mean) "log\u2081\u2080 mean expression" else "Mean expression"
+  xlab <- if (log_mean) "log10 mean expression" else "Mean expression"
   if (log_mean) data$.mean <- log10(data$.mean + 1)
 
   ggplot2::ggplot(data, ggplot2::aes(x = .mean, y = .fc, colour = .sig)) +
@@ -262,7 +262,7 @@ plot_ma <- function(data,
     ) +
     ggplot2::labs(title = title,
                   x = xlab,
-                  y = "log\u2082 fold change") +
+                  y = "log2 fold change") +
     theme_expresso(grid = "both") +
     ggplot2::theme(legend.position = "top")
 }
