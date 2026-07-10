@@ -39,6 +39,6 @@ Suggests:
     rmarkdown
 Config/testthat/edition: 3
 VignetteBuilder: knitr
-URL: https://github.com/zhengh42/expresso
+URL: https://github.com/zhengh42/expresso, https://zhengh42.github.io/expresso/
 BugReports: https://github.com/zhengh42/expresso/issues
 Config/roxygen2/version: 8.0.0

@@ -16,8 +16,9 @@ inst/doc/
 .Rprofile
 
 # Generated docs
+# NOTE: man/*.Rd is intentionally tracked so `remotes::install_github()` ships
+# help pages (it does not run roxygen). Regenerate with devtools::document().
 docs/
-man/*.Rd
 vignettes/*.html
 
 # OS
