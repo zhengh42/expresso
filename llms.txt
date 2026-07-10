@@ -1,0 +1,234 @@
+# expresso
+
+**Transcriptome data analysis and visualization.**
+
+`expresso` is a toolkit for transcriptome data analysis that spans
+quality control, count-matrix preprocessing, gene-level meta-analysis,
+and publication-ready visualization. It combines a set of
+dependency-light analysis helpers with a consistent plotting layer over
+established Bioconductor and CRAN tools, for both bulk and single-cell
+RNA-seq workflows.
+
+- **Quality control**: per-sample percentages from gene sets
+  (mitochondrial, ribosomal, hemoglobin, rRNA, or any custom regex/gene
+  list).
+- **Preprocessing**: annotation-based row renaming with duplicate
+  collapsing, low-expression filtering, DESeq2 variance-stabilizing
+  transformation, and length-and-size-factor normalization.
+- **Meta-analysis**: gene-level pooling (Hedges’ g / Fisher’s z, fixed &
+  random effects), per-gene Cox and logistic regression with
+  cross-dataset pooling (hazard and odds ratios), and correlation
+  meta-analysis across batches — all in base R, no external
+  meta-analysis dependencies. Plus gene-signature scoring and cell-type
+  proportions.
+- **Visualization** — Bulk RNA-seq: volcano plots, MA plots, PCA,
+  expression heatmaps, forest plots. Single-cell RNA-seq: dimensionality
+  reduction (UMAP/t-SNE), feature/violin plots, dot plots, alluvial and
+  cell-type proportion plots.
+
+## Installation
+
+``` r
+
+# install.packages("remotes")
+remotes::install_github("zhengh42/expresso")
+```
+
+Core plotting depends on `ggplot2`, `data.table`, `scales`, and `rlang`.
+Heavier or workflow-specific features load their backends only when used
+(all in `Suggests`): `DESeq2`, `edgeR`, `SummarizedExperiment`,
+`Seurat`, `ComplexHeatmap`/`circlize`, `survival`, `ggrepel`, `ggrastr`,
+`ggpubr`, `ggalluvial`, `ggbeeswarm`, `pals`.
+
+## Quick start
+
+### Volcano plot from differential expression results
+
+``` r
+
+library(expresso)
+
+set.seed(42)
+de <- data.frame(
+  log2FoldChange = rnorm(500, sd = 2),
+  padj           = runif(500)
+)
+plot_volcano(de, fc_cutoff = 1, pval_cutoff = 0.05)
+```
+
+### PCA of a bulk expression matrix
+
+``` r
+
+mat  <- matrix(rpois(200 * 20, lambda = 100), nrow = 200)
+colnames(mat) <- paste0("S", seq_len(20))
+meta <- data.frame(group = rep(c("A", "B"), each = 10), row.names = colnames(mat))
+
+plot_pca(mat, meta = meta, color_by = "group")
+```
+
+### Single-cell dot plot (Seurat or data frame)
+
+``` r
+
+markers <- c("CD3D", "CD8A", "CD4", "FOXP3", "CD19", "MS4A1")
+plot_dotplot(seurat_obj, features = markers, group_by = "cell_type")
+```
+
+### Gene-level meta-analysis + forest plot
+
+``` r
+
+# Build one meta_dataset() per study
+ds1 <- meta_dataset(expr1, class = labels1, label = "Study 1")
+ds2 <- meta_dataset(expr2, class = labels2, label = "Study 2")
+
+res <- meta_analysis(list(ds1, ds2), method = "random", outcome_type = "binary")
+head(res$summary)
+
+fd <- as_forest_data(res, gene = "GENE1")
+plot_forest(fd)
+```
+
+## Themes and colors
+
+Every plot uses the
+[`theme_expresso()`](https://zhengh42.github.io/expresso/reference/theme_expresso.md)
+family and curated palettes:
+
+``` r
+
+library(ggplot2)
+
+ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
+  geom_point() +
+  scale_color_expresso() +
+  theme_expresso()
+```
+
+Palettes are available directly via
+[`expresso_colors()`](https://zhengh42.github.io/expresso/reference/expresso_colors.md)
+(`"categorical"`, `"discrete_50"`, `"diverging_bwr"`,
+`"sequential_blue"`, `"sequential_red"`, `"ylgnbu"`).
+
+## License
+
+MIT © Hong Zheng
+
+# Package index
+
+## All functions
+
+- [`EXPRESSO_AXIS_TEXT_SIZE`](https://zhengh42.github.io/expresso/reference/EXPRESSO_AXIS_TEXT_SIZE.md)
+  : Default axis text size (pt)
+- [`EXPRESSO_LEGEND_TEXT_SIZE`](https://zhengh42.github.io/expresso/reference/EXPRESSO_LEGEND_TEXT_SIZE.md)
+  : Default legend text size (pt)
+- [`EXPRESSO_LINE_SIZE`](https://zhengh42.github.io/expresso/reference/EXPRESSO_LINE_SIZE.md)
+  : Default line width
+- [`EXPRESSO_TEXT_COLOR`](https://zhengh42.github.io/expresso/reference/EXPRESSO_TEXT_COLOR.md)
+  : Default text and line color
+- [`EXPRESSO_TEXT_SIZE`](https://zhengh42.github.io/expresso/reference/EXPRESSO_TEXT_SIZE.md)
+  : Default text size (pt) used across expresso themes
+- [`add_gene_labels()`](https://zhengh42.github.io/expresso/reference/add_gene_labels.md)
+  : Add gene labels to the top N significant points on a plot
+- [`as_forest_data()`](https://zhengh42.github.io/expresso/reference/as_forest_data.md)
+  : Reshape meta_analysis() output for plot_forest()
+- [`cell_proportions()`](https://zhengh42.github.io/expresso/reference/cell_proportions.md)
+  : Compute cell type proportions per sample
+- [`collapse_duplicate_rows()`](https://zhengh42.github.io/expresso/reference/collapse_duplicate_rows.md)
+  : Collapse duplicate rows
+- [`expresso-colors`](https://zhengh42.github.io/expresso/reference/expresso-colors.md)
+  : Color palettes for transcriptome visualization
+- [`expresso-themes`](https://zhengh42.github.io/expresso/reference/expresso-themes.md)
+  : expresso ggplot2 themes
+- [`expresso-vis`](https://zhengh42.github.io/expresso/reference/expresso-vis.md)
+  : expresso visualization functions
+- [`expresso_colors()`](https://zhengh42.github.io/expresso/reference/expresso_colors.md)
+  : Retrieve an expresso color palette
+- [`fisher_z_to_r()`](https://zhengh42.github.io/expresso/reference/fisher_z_to_r.md)
+  : Back-transform pooled Fisher's z to a correlation coefficient
+- [`gene_cox()`](https://zhengh42.github.io/expresso/reference/gene_cox.md)
+  : Cox proportional hazards regression for each gene
+- [`gene_fishers_z()`](https://zhengh42.github.io/expresso/reference/gene_fishers_z.md)
+  : Calculate Fisher's z-transformed correlation and variance for each
+  gene
+- [`gene_hedges_g()`](https://zhengh42.github.io/expresso/reference/gene_hedges_g.md)
+  : Calculate Hedges' g effect size and variance for each gene in a
+  dataset
+- [`gene_logistic()`](https://zhengh42.github.io/expresso/reference/gene_logistic.md)
+  : Per-gene logistic regression against a binary outcome
+- [`geom_mean()`](https://zhengh42.github.io/expresso/reference/geom_mean.md)
+  : Geometric mean
+- [`get_gene_scores()`](https://zhengh42.github.io/expresso/reference/get_gene_scores.md)
+  : Compute gene signature scores
+- [`mat_hclust()`](https://zhengh42.github.io/expresso/reference/mat_hclust.md)
+  : Hierarchical clustering order and dendrogram for matrix rows or
+  columns
+- [`meta_analysis()`](https://zhengh42.github.io/expresso/reference/meta_analysis.md)
+  : Run gene-level meta-analysis across multiple datasets
+- [`meta_corr()`](https://zhengh42.github.io/expresso/reference/meta_corr.md)
+  : Meta-analysis of pairwise correlations across batches
+- [`meta_cox()`](https://zhengh42.github.io/expresso/reference/meta_cox.md)
+  : Meta-analysis of Cox proportional hazards results across datasets
+- [`meta_dataset()`](https://zhengh42.github.io/expresso/reference/meta_dataset.md)
+  : Construct a validated dataset for meta-analysis
+- [`meta_logistic()`](https://zhengh42.github.io/expresso/reference/meta_logistic.md)
+  : Meta-analysis of logistic regression results across datasets
+- [`norm_length_sizefactor()`](https://zhengh42.github.io/expresso/reference/norm_length_sizefactor.md)
+  : Length-correct counts then apply DESeq2 size factor normalisation
+- [`pct_counts_per_sample()`](https://zhengh42.github.io/expresso/reference/pct_counts_per_sample.md)
+  : Per-sample percentage of counts from gene sets (mito / ribo /
+  hemoglobin / ...)
+- [`plot_alluvial()`](https://zhengh42.github.io/expresso/reference/plot_alluvial.md)
+  : Alluvial plot of cluster assignments across resolutions
+- [`plot_dimred()`](https://zhengh42.github.io/expresso/reference/plot_dimred.md)
+  : Dimensionality reduction scatter plot
+- [`plot_dotplot()`](https://zhengh42.github.io/expresso/reference/plot_dotplot.md)
+  : Dot plot of marker gene expression across clusters
+- [`plot_forest()`](https://zhengh42.github.io/expresso/reference/plot_forest.md)
+  : Forest plot for meta-analysis effect sizes
+- [`plot_heatmap()`](https://zhengh42.github.io/expresso/reference/plot_heatmap.md)
+  : Expression heatmap
+- [`plot_ma()`](https://zhengh42.github.io/expresso/reference/plot_ma.md)
+  : MA plot for differential expression results
+- [`plot_pca()`](https://zhengh42.github.io/expresso/reference/plot_pca.md)
+  : PCA biplot for bulk RNA-seq samples
+- [`plot_proportion_bar()`](https://zhengh42.github.io/expresso/reference/plot_proportion_bar.md)
+  : Stacked bar chart of cell type proportions
+- [`plot_proportion_box()`](https://zhengh42.github.io/expresso/reference/plot_proportion_box.md)
+  : Box plot of cell type proportions by group
+- [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md)
+  : Scatter plot with rasterized points
+- [`plot_violin()`](https://zhengh42.github.io/expresso/reference/plot_violin.md)
+  : Violin plot of gene expression by group
+- [`plot_volcano()`](https://zhengh42.github.io/expresso/reference/plot_volcano.md)
+  : Volcano plot for differential expression results
+- [`rename_rows_by_annotation()`](https://zhengh42.github.io/expresso/reference/rename_rows_by_annotation.md)
+  : Rename matrix rows via an annotation table, collapsing duplicates
+- [`scale_color_expression()`](https://zhengh42.github.io/expresso/reference/scale_color_expression.md)
+  [`scale_colour_expression()`](https://zhengh42.github.io/expresso/reference/scale_color_expression.md)
+  [`scale_fill_expression()`](https://zhengh42.github.io/expresso/reference/scale_color_expression.md)
+  : Continuous color scale for expression data
+- [`scale_color_expresso()`](https://zhengh42.github.io/expresso/reference/scale_color_expresso.md)
+  [`scale_colour_expresso()`](https://zhengh42.github.io/expresso/reference/scale_color_expresso.md)
+  : Discrete color scale using expresso categorical palette
+- [`scale_fill_expresso()`](https://zhengh42.github.io/expresso/reference/scale_fill_expresso.md)
+  : Discrete fill scale using expresso categorical palette
+- [`theme_expresso()`](https://zhengh42.github.io/expresso/reference/theme_expresso.md)
+  : Main expresso ggplot2 theme
+- [`theme_expresso_dark()`](https://zhengh42.github.io/expresso/reference/theme_expresso_dark.md)
+  : Dark expresso theme for presentations
+- [`theme_expresso_void()`](https://zhengh42.github.io/expresso/reference/theme_expresso_void.md)
+  : Blank expresso theme with no axes, grid, or border
+- [`vst_counts()`](https://zhengh42.github.io/expresso/reference/vst_counts.md)
+  : Filter low-expressed genes and apply variance-stabilising
+  transformation
+
+# Articles
+
+### All vignettes
+
+- [Getting started with
+  expresso](https://zhengh42.github.io/expresso/articles/expresso.md):
+- [Gene-level meta-analysis with
+  expresso](https://zhengh42.github.io/expresso/articles/meta-analysis.md):
