@@ -19,6 +19,7 @@ Imports:
     data.table (>= 1.14.0),
     scales (>= 1.2.0),
     rlang (>= 1.1.0),
+    grid,
     methods
 Suggests:
     survival,

@@ -12,9 +12,11 @@ plot_dimred(
   x = "UMAP_1",
   y = "UMAP_2",
   point_size = 0.5,
-  point_alpha = 0.8,
+  point_alpha = 0.4,
   label = FALSE,
   label_size = 4,
+  label_fontface = "plain",
+  repel = TRUE,
   title = NULL,
   legend_title = NULL,
   rasterize = FALSE
@@ -41,11 +43,18 @@ Default \code{"UMAP_2"}.}
 
 \item{point_size}{Point size. Default \code{0.5}.}
 
-\item{point_alpha}{Alpha transparency. Default \code{0.8}.}
+\item{point_alpha}{Alpha transparency. Default \code{0.4} (matches
+\code{\link[=plot_scatter]{plot_scatter()}}).}
 
 \item{label}{Logical; label cluster centroids. Default \code{FALSE}.}
 
 \item{label_size}{Label text size. Default \code{4}.}
+
+\item{label_fontface}{Font face for centroid labels. Default \code{"plain"}
+(matches \code{\link[=plot_scatter]{plot_scatter()}}).}
+
+\item{repel}{Use \link[ggrepel:ggrepel]{ggrepel} to keep centroid labels from overlapping.
+Default \code{TRUE}.}
 
 \item{title}{Plot title. Default \code{NULL}.}
 
@@ -59,7 +68,14 @@ A \code{ggplot2} plot object.
 }
 \description{
 Plots cells on a 2-D embedding (UMAP, t-SNE, PCA, or any 2-column layout),
-colored by a metadata variable.
+colored by a metadata variable. This is a Seurat-aware convenience wrapper
+around \code{\link[=plot_scatter]{plot_scatter()}}: it extracts the embedding and metadata, applies the
+axis-free embedding preset (the light \code{\link[=theme_expresso]{theme_expresso()}}), and adds
+cluster-centroid labels, while
+delegating the point rendering and colour scales to \code{\link[=plot_scatter]{plot_scatter()}} so the
+two stay visually consistent (including the default palettes). Continuous
+features use a light-grey-to-red gradient with quantile-clamped colours;
+discrete labels use the \code{categorical} palette.
 }
 \examples{
 \dontrun{

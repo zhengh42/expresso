@@ -15,8 +15,8 @@ plot_volcano(
   point_alpha = 0.7,
   title = NULL,
   subtitle = NULL,
-  xlab = "log<U+2082> fold change",
-  ylab = "-log<U+2081><U+2080> adjusted p-value",
+  xlab = "log2 fold change",
+  ylab = "-log10 adjusted p-value",
   add_cutoff_lines = TRUE
 )
 }
@@ -44,9 +44,9 @@ significant genes. Default \code{1}.}
 
 \item{subtitle}{Plot subtitle. Default \code{NULL}.}
 
-\item{xlab}{X-axis label. Default \code{"log\\u2082 fold change"}.}
+\item{xlab}{X-axis label. Default \code{"log2 fold change"}.}
 
-\item{ylab}{Y-axis label. Default \code{"-log\\u2081\\u2080 adjusted p-value"}.}
+\item{ylab}{Y-axis label. Default \code{"-log10 adjusted p-value"}.}
 
 \item{add_cutoff_lines}{Logical; draw dashed reference lines at the cutoffs.
 Default \code{TRUE}.}

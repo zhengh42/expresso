@@ -14,7 +14,8 @@ plot_violin(
   point_size = 0.3,
   point_alpha = 0.3,
   ncol = 1,
-  colors = NULL
+  colors = NULL,
+  x_angle = 0
 )
 }
 \arguments{
@@ -39,6 +40,9 @@ must be a column name and \code{group_by} must also be a column.}
 Default \code{1}.}
 
 \item{colors}{Named character vector or \code{NULL} to use expresso palette.}
+
+\item{x_angle}{Angle (degrees) for the x-axis group labels. Default \code{0}
+(horizontal). Non-zero angles are right-justified.}
 }
 \value{
 A \code{ggplot2} object. With multiple features, the features are laid out

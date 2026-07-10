@@ -20,12 +20,14 @@ plot_scatter(
   point_size = 0.5,
   point_alpha = 0.4,
   raster_dpi = 100,
-  label = NULL,
+  label = FALSE,
   label_df = data.frame(),
   label_size = 2,
   label_fontface = "plain",
+  label_alpha = 0.8,
   repel = FALSE,
   add_cor = FALSE,
+  cor_size = 3,
   legend_ncol = 1,
   legend_point_size = 2,
   facet_nrow = 1,
@@ -35,6 +37,7 @@ plot_scatter(
   show_axis = TRUE,
   grid = c("both", "x", "y", "none"),
   show_facet_label = TRUE,
+  axis_labels = FALSE,
   xlab = "",
   ylab = "",
   title = ""
@@ -56,9 +59,11 @@ produces a single panel.}
 \item{color_type}{\code{"continuous"} (default) or \code{"discrete"}.}
 
 \item{colors}{Colour vector. For continuous: a gradient palette. For
-discrete: a named vector whose names match factor levels. Defaults to
-the expresso \code{diverging_bwr} palette (see \code{\link[=expresso_colors]{expresso_colors()}}) when
-continuous.}
+discrete: a named vector whose names match factor levels. When \code{NULL}
+(default), continuous colouring uses a light-grey-to-red gradient
+(\code{c("grey88", expresso_colors("sequential_red"))}) and discrete colouring
+uses the \code{categorical} palette (one colour per level; see
+\code{\link[=expresso_colors]{expresso_colors()}}).}
 
 \item{na_color}{Colour for \code{NA} values in discrete mapping. Default
 \code{"grey87"}.}
@@ -77,20 +82,28 @@ bias. Default \code{TRUE}.}
 
 \item{raster_dpi}{DPI for rasterized points. Default \code{100}.}
 
-\item{label}{Column name whose values are drawn as labels on each point.
-\code{NULL} omits labels.}
+\item{label}{Logical; draw labels on the plot. When \code{label_df} is supplied
+those points are labelled; otherwise one cluster-centroid label per discrete
+\code{color_by} group is placed at that group's median position. Requires a
+discrete \code{color_by} for the auto-generated labels. Default \code{FALSE}.}
 
 \item{label_df}{Data frame with columns \code{x}, \code{y}, \code{labeltext} for manual
-label placement.}
+label placement (drawn when \code{label = TRUE}).}
 
 \item{label_size}{Label text size. Default \code{2}.}
 
-\item{label_fontface}{Font face for labels. Default \code{"plain"}.}
+\item{label_fontface}{Font face for all labels (both \code{label_df} and the
+auto-generated cluster-centroid labels). Default \code{"plain"}.}
+
+\item{label_alpha}{Opacity of the label text. Default \code{0.8}.}
 
 \item{repel}{Use \link[ggrepel:ggrepel]{ggrepel} to avoid label overlaps. Default \code{FALSE}.}
 
 \item{add_cor}{Overlay Spearman correlation via \code{\link[ggpubr:stat_cor]{ggpubr::stat_cor()}}.
 Default \code{FALSE}.}
+
+\item{cor_size}{Text size for the \code{add_cor} correlation annotation.
+Default \code{3}.}
 
 \item{legend_ncol}{Number of columns in discrete legend. Default \code{1}.}
 
@@ -115,9 +128,16 @@ Passed through to \code{\link[=theme_expresso]{theme_expresso()}}.}
 \item{show_facet_label}{Show facet strip labels. Default \code{TRUE}. Passed
 through to \code{\link[=theme_expresso]{theme_expresso()}}.}
 
-\item{xlab}{X-axis label. Default \code{""}.}
+\item{axis_labels}{Logical; draw the x/y axis titles (\code{xlab}/\code{ylab}).
+Default \code{FALSE} — embeddings and most scatters read better without them.
+Requires \code{show_axis = TRUE}; when \code{show_axis = FALSE} the axis title
+element is blanked and the titles are hidden regardless of this setting.}
 
-\item{ylab}{Y-axis label. Default \code{""}.}
+\item{xlab}{X-axis label. Shown only when \code{axis_labels = TRUE}; the default
+\code{""} then falls back to the \code{x} column name.}
+
+\item{ylab}{Y-axis label. Shown only when \code{axis_labels = TRUE}; the default
+\code{""} then falls back to the \code{y} column name.}
 
 \item{title}{Plot title. Default \code{""}.}
 }

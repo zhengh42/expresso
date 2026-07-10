@@ -31,8 +31,8 @@ NULL
 #' @param point_alpha Alpha transparency of points. Default `0.7`.
 #' @param title Plot title. Default `NULL` (no title).
 #' @param subtitle Plot subtitle. Default `NULL`.
-#' @param xlab X-axis label. Default `"log\u2082 fold change"`.
-#' @param ylab Y-axis label. Default `"-log\u2081\u2080 adjusted p-value"`.
+#' @param xlab X-axis label. Default `"log2 fold change"`.
+#' @param ylab Y-axis label. Default `"-log10 adjusted p-value"`.
 #' @param add_cutoff_lines Logical; draw dashed reference lines at the cutoffs.
 #'   Default `TRUE`.
 #'
@@ -56,8 +56,8 @@ plot_volcano <- function(data,
                          point_alpha = 0.7,
                          title     = NULL,
                          subtitle  = NULL,
-                         xlab      = "log\u2082 fold change",
-                         ylab      = "-log\u2081\u2080 adjusted p-value",
+                         xlab      = "log2 fold change",
+                         ylab      = "-log10 adjusted p-value",
                          add_cutoff_lines = TRUE) {
 
   data <- .as_df(data)
@@ -130,6 +130,8 @@ plot_volcano <- function(data,
 #' @param n Top N features to label, ranked by `|x|` then `y`. Default `10`.
 #' @param size Text size. Default `3`.
 #' @param color Text color. Default `"grey20"`.
+#' @param fontface Font face for the labels. Default `"italic"` (the usual
+#'   convention for gene symbols).
 #'
 #' @return The input `ggplot2` plot with labels added.
 #' @export
@@ -144,7 +146,8 @@ add_gene_labels <- function(p, data, label_col,
                              y_col = "neg_log10_padj",
                              n = 10,
                              size = 3,
-                             color = "grey20") {
+                             color = "grey20",
+                             fontface = "italic") {
   .check_cols(data, c(label_col, x_col, y_col))
 
   # Select top N by significance then effect size
@@ -159,8 +162,9 @@ add_gene_labels <- function(p, data, label_col,
         y     = .data[[y_col]],
         label = .data[[label_col]]
       ),
-      size    = size,
-      colour  = color,
+      size     = size,
+      colour   = color,
+      fontface = fontface,
       segment.colour = "grey60",
       segment.size   = 0.3,
       box.padding    = 0.4,
@@ -175,8 +179,9 @@ add_gene_labels <- function(p, data, label_col,
         y     = .data[[y_col]],
         label = .data[[label_col]]
       ),
-      size   = size,
-      colour = color,
+      size     = size,
+      colour   = color,
+      fontface = fontface,
       inherit.aes = FALSE
     )
   }
@@ -537,7 +542,14 @@ plot_heatmap <- function(mat,
 #' Dimensionality reduction scatter plot
 #'
 #' Plots cells on a 2-D embedding (UMAP, t-SNE, PCA, or any 2-column layout),
-#' colored by a metadata variable.
+#' colored by a metadata variable. This is a Seurat-aware convenience wrapper
+#' around [plot_scatter()]: it extracts the embedding and metadata, applies the
+#' axis-free embedding preset (the light [theme_expresso()]), and adds
+#' cluster-centroid labels, while
+#' delegating the point rendering and colour scales to [plot_scatter()] so the
+#' two stay visually consistent (including the default palettes). Continuous
+#' features use a light-grey-to-red gradient with quantile-clamped colours;
+#' discrete labels use the `categorical` palette.
 #'
 #' @param object A `Seurat` object **or** a data frame with at least columns
 #'   `x` and `y` (or as specified by `x` and `y`).
@@ -552,9 +564,14 @@ plot_heatmap <- function(mat,
 #' @param y Column name for y coordinates when `object` is a data frame.
 #'   Default `"UMAP_2"`.
 #' @param point_size Point size. Default `0.5`.
-#' @param point_alpha Alpha transparency. Default `0.8`.
+#' @param point_alpha Alpha transparency. Default `0.4` (matches
+#'   [plot_scatter()]).
 #' @param label Logical; label cluster centroids. Default `FALSE`.
 #' @param label_size Label text size. Default `4`.
+#' @param label_fontface Font face for centroid labels. Default `"plain"`
+#'   (matches [plot_scatter()]).
+#' @param repel Use [ggrepel] to keep centroid labels from overlapping.
+#'   Default `TRUE`.
 #' @param title Plot title. Default `NULL`.
 #' @param legend_title Legend title. Default `color_by`.
 #' @param rasterize Logical; rasterize the point layer (requires `ggrastr`).
@@ -580,9 +597,11 @@ plot_dimred <- function(object,
                         x            = "UMAP_1",
                         y            = "UMAP_2",
                         point_size   = 0.5,
-                        point_alpha  = 0.8,
+                        point_alpha  = 0.4,
                         label        = FALSE,
                         label_size   = 4,
+                        label_fontface = "plain",
+                        repel        = TRUE,
                         title        = NULL,
                         legend_title = NULL,
                         rasterize    = FALSE) {
@@ -590,7 +609,7 @@ plot_dimred <- function(object,
   # Build plot_df ---------------------------------------------------------
   if (is.data.frame(object)) {
     .check_cols(object, c(x, y))
-    plot_df <- object
+    plot_df <- as.data.frame(object)
     xlab <- x; ylab <- y
   } else {
     extracted <- .get_embedding(object, reduction = reduction, dims = dims)
@@ -602,76 +621,49 @@ plot_dimred <- function(object,
     x <- "._x"; y <- "._y"
   }
 
+  # A color_by absent from the data means uniform colour (lenient, as before).
+  if (!is.null(color_by) && !color_by %in% colnames(plot_df)) color_by <- NULL
   if (is.null(legend_title) && !is.null(color_by)) legend_title <- color_by
 
-  # Determine color aesthetic
-  color_aes <- if (!is.null(color_by) && color_by %in% colnames(plot_df)) {
-    ggplot2::aes(colour = .data[[color_by]])
-  } else {
-    ggplot2::aes()
-  }
+  # Delegate the point layer + colour scales to plot_scatter() so the two
+  # functions render identically, including the default colour palettes
+  # (continuous grey -> sequential red; discrete categorical).
+  color_type <- if (!is.null(color_by) && is.numeric(plot_df[[color_by]]))
+    "continuous" else "discrete"
 
-  # Point geom (optionally rasterized)
-  point_geom <- if (rasterize && requireNamespace("ggrastr", quietly = TRUE)) {
-    function(...) ggrastr::geom_point_rast(...)
-  } else {
-    ggplot2::geom_point
-  }
+  p <- plot_scatter(
+    plot_df, x = x, y = y,
+    color_by    = color_by,
+    color_type  = color_type,
+    colors      = NULL,
+    point_size  = point_size,
+    point_alpha = point_alpha,
+    rasterize   = rasterize,
+    label       = label, label_size = label_size,
+    label_fontface = label_fontface, repel = repel,
+    axis_labels = TRUE, xlab = xlab, ylab = ylab,
+    title       = if (is.null(title)) "" else title
+  )
 
-  p <- ggplot2::ggplot(plot_df, ggplot2::aes(x = .data[[x]], y = .data[[y]])) +
-    point_geom(color_aes, size = point_size, alpha = point_alpha) +
-    ggplot2::labs(title = title, x = xlab, y = ylab,
-                  colour = legend_title) +
-    theme_expresso_dark() +
+  # Embedding preset: keep the default light theme_expresso() from
+  # plot_scatter(), just hide the (meaningless) axis ticks/text/lines and set
+  # the legend title.
+  p <- p +
     ggplot2::theme(
       axis.text  = ggplot2::element_blank(),
       axis.ticks = ggplot2::element_blank(),
       axis.line  = ggplot2::element_blank()
     ) +
-    ggplot2::guides(colour = ggplot2::guide_legend(
+    ggplot2::labs(colour = legend_title)
+
+  # Restore the larger, opaque legend keys for discrete labels (a colourbar is
+  # kept as-is for continuous features).
+  if (!is.null(color_by) && color_type == "discrete")
+    p <- p + ggplot2::guides(colour = ggplot2::guide_legend(
       override.aes = list(size = 3, alpha = 1)
     ))
 
-  # Color scale
-  if (!is.null(color_by) && color_by %in% colnames(plot_df)) {
-    col_vals <- plot_df[[color_by]]
-    if (is.numeric(col_vals)) {
-      p <- p + scale_colour_expression("ylgnbu")
-    } else {
-      p <- p + scale_colour_expresso("categorical")
-    }
-  }
-
-  # Cluster labels
-  if (label && !is.null(color_by) && color_by %in% colnames(plot_df)) {
-    dt <- data.table::as.data.table(plot_df)
-    centroids <- dt[, .(lx = median(.SD[[1]], na.rm = TRUE),
-                         ly = median(.SD[[2]], na.rm = TRUE)),
-                     by = color_by, .SDcols = c(x, y)]
-    centroids <- as.data.frame(centroids)
-
-    if (requireNamespace("ggrepel", quietly = TRUE)) {
-      p <- p + ggrepel::geom_text_repel(
-        data    = centroids,
-        mapping = ggplot2::aes(x = lx, y = ly, label = .data[[color_by]]),
-        size    = label_size,
-        colour  = "white",
-        fontface = "bold",
-        bg.colour = "grey20",
-        bg.r      = 0.1,
-        inherit.aes = FALSE
-      )
-    } else {
-      p <- p + ggplot2::geom_text(
-        data    = centroids,
-        mapping = ggplot2::aes(x = lx, y = ly, label = .data[[color_by]]),
-        size    = label_size,
-        colour  = "white",
-        fontface = "bold",
-        inherit.aes = FALSE
-      )
-    }
-  }
+  # Cluster-centroid labels are generated by plot_scatter() (via label = TRUE).
 
   p
 }
@@ -697,6 +689,8 @@ plot_dimred <- function(object,
 #' @param ncol Number of facet columns when multiple features provided.
 #'   Default `1`.
 #' @param colors Named character vector or `NULL` to use expresso palette.
+#' @param x_angle Angle (degrees) for the x-axis group labels. Default `0`
+#'   (horizontal). Non-zero angles are right-justified.
 #'
 #' @return A `ggplot2` object. With multiple features, the features are laid out
 #'   as facets (`ncol` columns) with free y-axes.
@@ -715,7 +709,8 @@ plot_violin <- function(object,
                         point_size  = 0.3,
                         point_alpha = 0.3,
                         ncol        = 1,
-                        colors      = NULL) {
+                        colors      = NULL,
+                        x_angle     = 0) {
 
   # Build one long data frame (.expr, .group, .feature) across all features,
   # then facet by feature — a single ggplot, no cross-plot assembly needed.
@@ -761,7 +756,9 @@ plot_violin <- function(object,
     ggplot2::scale_fill_manual(values = fill_vals, guide = "none") +
     ggplot2::labs(x = group_by, y = "Expression") +
     theme_expresso(grid = "both") +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+    ggplot2::theme(axis.text.x = ggplot2::element_text(
+      angle = x_angle, hjust = if (x_angle == 0) 0.5 else 1
+    ))
 
   if (add_jitter) {
     p <- p + ggplot2::geom_jitter(
@@ -1005,9 +1002,11 @@ plot_dotplot <- function(object,
 #'   produces a single panel.
 #' @param color_type `"continuous"` (default) or `"discrete"`.
 #' @param colors Colour vector. For continuous: a gradient palette. For
-#'   discrete: a named vector whose names match factor levels. Defaults to
-#'   the expresso `diverging_bwr` palette (see [expresso_colors()]) when
-#'   continuous.
+#'   discrete: a named vector whose names match factor levels. When `NULL`
+#'   (default), continuous colouring uses a light-grey-to-red gradient
+#'   (`c("grey88", expresso_colors("sequential_red"))`) and discrete colouring
+#'   uses the `categorical` palette (one colour per level; see
+#'   [expresso_colors()]).
 #' @param na_color Colour for `NA` values in discrete mapping. Default
 #'   `"grey87"`.
 #' @param quantile_lower,quantile_upper Quantile bounds for clamping continuous
@@ -1020,15 +1019,21 @@ plot_dotplot <- function(object,
 #' @param rasterize Logical; rasterize the point layer via
 #'   [ggrastr::geom_point_rast()] (requires `ggrastr`). Default `TRUE`.
 #' @param raster_dpi DPI for rasterized points. Default `100`.
-#' @param label Column name whose values are drawn as labels on each point.
-#'   `NULL` omits labels.
+#' @param label Logical; draw labels on the plot. When `label_df` is supplied
+#'   those points are labelled; otherwise one cluster-centroid label per discrete
+#'   `color_by` group is placed at that group's median position. Requires a
+#'   discrete `color_by` for the auto-generated labels. Default `FALSE`.
 #' @param label_df Data frame with columns `x`, `y`, `labeltext` for manual
-#'   label placement.
+#'   label placement (drawn when `label = TRUE`).
 #' @param label_size Label text size. Default `2`.
-#' @param label_fontface Font face for labels. Default `"plain"`.
+#' @param label_fontface Font face for all labels (both `label_df` and the
+#'   auto-generated cluster-centroid labels). Default `"plain"`.
+#' @param label_alpha Opacity of the label text. Default `0.8`.
 #' @param repel Use [ggrepel] to avoid label overlaps. Default `FALSE`.
 #' @param add_cor Overlay Spearman correlation via [ggpubr::stat_cor()].
 #'   Default `FALSE`.
+#' @param cor_size Text size for the `add_cor` correlation annotation.
+#'   Default `3`.
 #' @param legend_ncol Number of columns in discrete legend. Default `1`.
 #' @param legend_point_size Override point size in discrete legend. Default
 #'   `2`.
@@ -1041,8 +1046,14 @@ plot_dotplot <- function(object,
 #'   `"y"`, or `"none"`. Passed through to [theme_expresso()].
 #' @param show_facet_label Show facet strip labels. Default `TRUE`. Passed
 #'   through to [theme_expresso()].
-#' @param xlab X-axis label. Default `""`.
-#' @param ylab Y-axis label. Default `""`.
+#' @param axis_labels Logical; draw the x/y axis titles (`xlab`/`ylab`).
+#'   Default `FALSE` — embeddings and most scatters read better without them.
+#'   Requires `show_axis = TRUE`; when `show_axis = FALSE` the axis title
+#'   element is blanked and the titles are hidden regardless of this setting.
+#' @param xlab X-axis label. Shown only when `axis_labels = TRUE`; the default
+#'   `""` then falls back to the `x` column name.
+#' @param ylab Y-axis label. Shown only when `axis_labels = TRUE`; the default
+#'   `""` then falls back to the `y` column name.
 #' @param title Plot title. Default `""`.
 #'
 #' @return A `ggplot` object.
@@ -1062,12 +1073,14 @@ plot_scatter <- function(df,
                          point_size             = 0.5,
                          point_alpha            = 0.4,
                          raster_dpi             = 100,
-                         label                  = NULL,
+                         label                  = FALSE,
                          label_df               = data.frame(),
                          label_size             = 2,
                          label_fontface         = "plain",
+                         label_alpha            = 0.8,
                          repel                  = FALSE,
                          add_cor                = FALSE,
+                         cor_size               = 3,
                          legend_ncol            = 1,
                          legend_point_size      = 2,
                          facet_nrow             = 1,
@@ -1077,6 +1090,7 @@ plot_scatter <- function(df,
                          show_axis              = TRUE,
                          grid                   = c("both", "x", "y", "none"),
                          show_facet_label       = TRUE,
+                         axis_labels            = FALSE,
                          xlab                   = "",
                          ylab                   = "",
                          title                  = "") {
@@ -1094,8 +1108,15 @@ plot_scatter <- function(df,
     .check_cols(df, color_by)
     if (!is.null(colors) && color_type == "discrete" && !is.null(names(colors)))
       df[[color_by]] <- factor(df[[color_by]], levels = names(colors))
+    if (is.null(colors) && color_type == "discrete") {
+      # Default discrete palette: one expresso categorical colour per level.
+      lvls   <- levels(factor(df[[color_by]]))   # sorted unique, NA dropped
+      colors <- stats::setNames(
+        expresso_colors("categorical", n = length(lvls)), lvls)
+      df[[color_by]] <- factor(df[[color_by]], levels = lvls)
+    }
     if (is.null(colors) && color_type == "continuous")
-      colors <- expresso_colors("diverging_bwr")
+      colors <- c("grey88", expresso_colors("sequential_red"))
     if (color_type == "continuous") {
       lo <- stats::quantile(df[[color_by]], quantile_lower, na.rm = TRUE)
       hi <- stats::quantile(df[[color_by]], quantile_upper, na.rm = TRUE)
@@ -1151,7 +1172,10 @@ plot_scatter <- function(df,
       p <- p +
         ggplot2::scale_color_gradientn(
           colours = colors, breaks = col_breaks,
-          labels  = scales::label_number(accuracy = 0.1)
+          labels  = scales::label_number(accuracy = 0.1),
+          # Taller bar so the min/mid/max labels are not cramped vertically
+          # (theme_expresso uses small legend keys, which shrink the default).
+          guide = ggplot2::guide_colourbar(barheight = grid::unit(1.8, "cm"))
         )
     } else {
       p <- p +
@@ -1168,49 +1192,51 @@ plot_scatter <- function(df,
 
   # ── Theme ────────────────────────────────────────────────────────────────────
   p <- p +
-    ggplot2::labs(x     = if (identical(xlab,  "")) NULL else xlab,
-                  y     = if (identical(ylab,  "")) NULL else ylab,
+    ggplot2::labs(x     = if (axis_labels) (if (identical(xlab, "")) x else xlab) else NULL,
+                  y     = if (axis_labels) (if (identical(ylab, "")) y else ylab) else NULL,
                   title = if (identical(title, "")) NULL else title) +
     theme_expresso(show_axis        = show_axis,
                    grid             = match.arg(grid),
                    show_facet_label = show_facet_label)
 
-  # ── Point labels ─────────────────────────────────────────────────────────────
-  if (!is.null(label)) {
-    .check_cols(df, label)
-    lbl_sym <- rlang::sym(label)
-    if (repel) {
-      if (!requireNamespace("ggrepel", quietly = TRUE))
-        rlang::abort("Package 'ggrepel' is required for repel = TRUE. Install with: install.packages('ggrepel')")
-      p <- p + ggrepel::geom_label_repel(
-        ggplot2::aes(label = !!lbl_sym),
-        size = label_size, color = EXPRESSO_TEXT_COLOR,
-        force = 0.05, fontface = label_fontface
-      )
-    } else {
-      p <- p + ggplot2::geom_label(
-        ggplot2::aes(label = !!lbl_sym),
-        size = label_size, color = EXPRESSO_TEXT_COLOR, fontface = label_fontface
-      )
+  # ── Labels ───────────────────────────────────────────────────────────────────
+  # label = TRUE draws either the supplied label_df, or — when none is given —
+  # one cluster-centroid label per discrete colour group (at its median x/y).
+  # Both are normalised to a single (.lx, .ly, .text) frame and rendered by the
+  # same code path, so the plotting behaviour is identical either way.
+  if (isTRUE(label)) {
+    lab_df <- NULL
+    if (nrow(label_df) > 0) {
+      lab_df <- data.frame(.lx = label_df$x, .ly = label_df$y,
+                           .text = label_df$labeltext, stringsAsFactors = FALSE)
+    } else if (!is.null(color_by) && color_type == "discrete") {
+      dt  <- data.table::as.data.table(df)
+      cen <- as.data.frame(dt[
+        , list(mx = stats::median(.SD[[1]], na.rm = TRUE),
+               my = stats::median(.SD[[2]], na.rm = TRUE)),
+        by = color_by, .SDcols = c(x, y)])
+      lab_df <- data.frame(.lx = cen$mx, .ly = cen$my,
+                           .text = cen[[color_by]], stringsAsFactors = FALSE)
     }
-  }
 
-  if (nrow(label_df) > 0) {
-    if (repel) {
-      if (!requireNamespace("ggrepel", quietly = TRUE))
-        rlang::abort("Package 'ggrepel' is required for repel = TRUE. Install with: install.packages('ggrepel')")
-      p <- p + ggrepel::geom_text_repel(
-        data = label_df,
-        ggplot2::aes(x = x, y = y, label = labeltext),
-        size = label_size, color = EXPRESSO_TEXT_COLOR,
-        force = 0.05, fontface = label_fontface
-      )
-    } else {
-      p <- p + ggplot2::geom_text(
-        data = label_df,
-        ggplot2::aes(x = x, y = y, label = labeltext),
-        size = label_size, color = EXPRESSO_TEXT_COLOR, fontface = label_fontface
-      )
+    if (!is.null(lab_df) && nrow(lab_df) > 0) {
+      lab_aes <- ggplot2::aes(x = .data[[".lx"]], y = .data[[".ly"]],
+                              label = .data[[".text"]])
+      if (repel) {
+        if (!requireNamespace("ggrepel", quietly = TRUE))
+          rlang::abort("Package 'ggrepel' is required for repel = TRUE. Install with: install.packages('ggrepel')")
+        p <- p + ggrepel::geom_text_repel(
+          data = lab_df, mapping = lab_aes,
+          size = label_size, colour = EXPRESSO_TEXT_COLOR, alpha = label_alpha,
+          force = 0.05, fontface = label_fontface, inherit.aes = FALSE
+        )
+      } else {
+        p <- p + ggplot2::geom_text(
+          data = lab_df, mapping = lab_aes,
+          size = label_size, colour = EXPRESSO_TEXT_COLOR, alpha = label_alpha,
+          fontface = label_fontface, inherit.aes = FALSE
+        )
+      }
     }
   }
 
@@ -1220,7 +1246,7 @@ plot_scatter <- function(df,
       rlang::abort("Package 'ggpubr' is required for add_cor = TRUE. Install with: install.packages('ggpubr')")
     p <- p + ggpubr::stat_cor(
       method = "spearman", label.x.npc = 0, label.y.npc = 0.95,
-      size = label_size, color = "grey67"
+      size = cor_size, color = "grey67"
     )
   }
 

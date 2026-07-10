@@ -12,7 +12,8 @@ add_gene_labels(
   y_col = "neg_log10_padj",
   n = 10,
   size = 3,
-  color = "grey20"
+  color = "grey20",
+  fontface = "italic"
 )
 }
 \arguments{
@@ -32,6 +33,9 @@ a label column.}
 \item{size}{Text size. Default \code{3}.}
 
 \item{color}{Text color. Default \code{"grey20"}.}
+
+\item{fontface}{Font face for the labels. Default \code{"italic"} (the usual
+convention for gene symbols).}
 }
 \value{
 The input \code{ggplot2} plot with labels added.
