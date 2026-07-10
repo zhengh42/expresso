@@ -3,6 +3,7 @@
 #' These helpers are not exported and are intended for use within the package.
 #'
 #' @importFrom data.table := .SD as.data.table data.table melt
+#' @importFrom rlang "%||%"
 #' @name expresso-utils
 #' @keywords internal
 NULL
@@ -42,77 +43,6 @@ NULL
     )
   }
   x
-}
-
-# ---------------------------------------------------------------------------
-# Label / annotation helpers
-# ---------------------------------------------------------------------------
-
-#' Add gene labels to the top N significant points on a plot
-#'
-#' Annotates the most significant features (e.g., genes) on a scatter plot
-#' using `ggrepel` if available, falling back to `ggplot2::geom_text()`.
-#'
-#' @param p A `ggplot2` plot object.
-#' @param data A data frame with at least the columns mapped to `x`, `y`, and
-#'   a label column.
-#' @param label_col Column name (string) containing gene/feature labels.
-#' @param x_col Column name mapped to the x aesthetic. Default `"log2FoldChange"`.
-#' @param y_col Column name mapped to the y aesthetic. Default `"neg_log10_padj"`.
-#' @param n Top N features to label, ranked by `|x|` then `y`. Default `10`.
-#' @param size Text size. Default `3`.
-#' @param color Text color. Default `"grey20"`.
-#'
-#' @return The input `ggplot2` plot with labels added.
-#' @export
-#'
-#' @examples
-#' \dontrun{
-#' p <- plot_volcano(de_results)
-#' p <- add_gene_labels(p, de_results, label_col = "gene")
-#' }
-add_gene_labels <- function(p, data, label_col,
-                             x_col = "log2FoldChange",
-                             y_col = "neg_log10_padj",
-                             n = 10,
-                             size = 3,
-                             color = "grey20") {
-  .check_cols(data, c(label_col, x_col, y_col))
-
-  # Select top N by significance then effect size
-  top <- data[order(-data[[y_col]], -abs(data[[x_col]])), ]
-  top <- utils::head(top, n)
-
-  if (requireNamespace("ggrepel", quietly = TRUE)) {
-    p <- p + ggrepel::geom_text_repel(
-      data    = top,
-      mapping = ggplot2::aes(
-        x     = .data[[x_col]],
-        y     = .data[[y_col]],
-        label = .data[[label_col]]
-      ),
-      size    = size,
-      colour  = color,
-      segment.colour = "grey60",
-      segment.size   = 0.3,
-      box.padding    = 0.4,
-      max.overlaps   = Inf,
-      inherit.aes    = FALSE
-    )
-  } else {
-    p <- p + ggplot2::geom_text(
-      data    = top,
-      mapping = ggplot2::aes(
-        x     = .data[[x_col]],
-        y     = .data[[y_col]],
-        label = .data[[label_col]]
-      ),
-      size   = size,
-      colour = color,
-      inherit.aes = FALSE
-    )
-  }
-  p
 }
 
 # ---------------------------------------------------------------------------
@@ -178,24 +108,20 @@ mat_hclust <- function(mat,
 # Misc helpers
 # ---------------------------------------------------------------------------
 
-#' Compute -log10(p) with a floor for zero p-values
-#' @noRd
-.neg_log10 <- function(p, floor = 1e-300) {
-  -log10(pmax(p, floor))
-}
-
-#' Clamp values to [lo, hi]
-#' @noRd
-.clamp <- function(x, lo, hi) pmin(pmax(x, lo), hi)
-
-#' Diverging blue-white-red palette with dichromat fallback
+#' Evaluate an expression under a fixed seed without disturbing the global RNG
 #'
-#' Returns the 12-color DarkRedtoBlue palette from `scales::dichromat_pal()`
-#' when available; otherwise falls back to the built-in `"diverging_bwr"`.
+#' Sets the seed, evaluates `expr`, then restores the caller's `.Random.seed`
+#' (or removes it if none existed) so functions that shuffle/sample internally
+#' do not leak a deterministic seed into the user's session.
 #' @noRd
-.diverging_colors <- function(n = 12) {
-  tryCatch(
-    scales::dichromat_pal("DarkRedtoBlue.12")(n),
-    error = function(e) expresso_colors("diverging_bwr", n = n)
-  )
+.with_seed <- function(seed, expr) {
+  if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+    old <- get(".Random.seed", envir = .GlobalEnv)
+    on.exit(assign(".Random.seed", old, envir = .GlobalEnv), add = TRUE)
+  } else {
+    on.exit(suppressWarnings(rm(".Random.seed", envir = .GlobalEnv)), add = TRUE)
+  }
+  set.seed(seed)
+  expr
 }
+

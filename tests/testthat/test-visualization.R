@@ -216,6 +216,16 @@ test_that("shuffle = FALSE preserves original row order in plot data", {
   expect_equal(ggplot2::ggplot_build(p)$plot$data$UMAP1, df$UMAP1)
 })
 
+test_that("shuffle = TRUE does not disturb the caller's global RNG", {
+  df <- data.frame(x = rnorm(40), y = rnorm(40))
+  set.seed(123)
+  before <- runif(3)
+  set.seed(123)
+  invisible(plot_scatter(df, x = "x", y = "y", shuffle = TRUE, rasterize = FALSE))
+  after <- runif(3)
+  expect_equal(before, after)
+})
+
 # ── Custom colors ─────────────────────────────────────────────────────────────
 
 test_that("custom discrete colors are accepted without error", {
@@ -299,4 +309,24 @@ test_that("grid = 'x' draws only x-direction major gridlines", {
   th   <- ggplot2::ggplot_build(p)$plot$theme
   expect_false(inherits(th$panel.grid.major.x, "element_blank"))
   expect_s3_class(th$panel.grid.major.y, "element_blank")
+})
+
+# ── Heatmap color scale ─────────────────────────────────────────────────────
+
+test_that("plot_heatmap() honors color_limit and handles scale_rows = FALSE", {
+  skip_if_not_installed("ComplexHeatmap")
+  skip_if_not_installed("circlize")
+  set.seed(1)
+  mat <- matrix(rnorm(20 * 6), nrow = 20,
+                dimnames = list(paste0("g", seq_len(20)), paste0("s", seq_len(6))))
+  grDevices::pdf(NULL); on.exit(grDevices::dev.off(), add = TRUE)
+
+  expect_no_error(plot_heatmap(mat))                       # z-scores, [-3, 3]
+  expect_no_error(plot_heatmap(mat, color_limit = 2))      # z-scores, [-2, 2]
+  # Unscaled, all-positive data previously saturated at 3; now spans data range
+  expect_no_error(plot_heatmap(abs(mat) + 5, scale_rows = FALSE))
+  # Constant matrix must not crash the degenerate-range guard
+  expect_no_error(plot_heatmap(matrix(4, nrow = 5, ncol = 4,
+                                      dimnames = list(letters[1:5], LETTERS[1:4])),
+                               scale_rows = FALSE))
 })

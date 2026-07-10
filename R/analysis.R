@@ -21,11 +21,11 @@ geom_mean <- function(x, na.rm = TRUE) {
   }
   if (na.rm) x <- x[!is.na(x)]
   if (any(x < 0)) stop("'x' contains negative value(s)")
+  if (length(x) == 0) return(NaN)      # no observations: undefined
+  if (!any(x > 0))    return(0)        # all zeros: geometric mean is 0
   # log-sum method avoids overflow from prod(x)^(1/n)
   exp(sum(log(x[x > 0])) / length(x))
 }
-
-# ---------------------------------------------------------------------------
 
 #' Compute gene signature scores
 #'
@@ -86,7 +86,7 @@ get_gene_scores <- function(mat,
 }
 
 # ---------------------------------------------------------------------------
-# Matrix utilities
+# Quality-control metrics
 # ---------------------------------------------------------------------------
 
 #' Per-sample percentage of counts from gene sets (mito / ribo / hemoglobin / ...)
@@ -164,10 +164,12 @@ pct_counts_per_sample <- function(mat,
 }
 
 # ---------------------------------------------------------------------------
+# Count matrix preprocessing
+# ---------------------------------------------------------------------------
 
 #' Rename matrix rows via an annotation table, collapsing duplicates
 #'
-#' Trims a version suffix from the row names of `mat` (e.g.
+#' Optionally trims a suffix from the row names of `mat` via `trim` (e.g.
 #' `ENSG00000000003.15` -> `ENSG00000000003`), looks up a replacement label in
 #' `annot[[key_col]]` -> `annot[[value_col]]` (e.g. ENSEMBL id -> gene name),
 #' and collapses rows that map to the same label by mean or geometric mean.
@@ -175,12 +177,13 @@ pct_counts_per_sample <- function(mat,
 #' @param mat        A numeric matrix with named rows (e.g. counts, TPM).
 #' @param annot      A data frame / data.table with the lookup columns below.
 #' @param key_col    Column in `annot` matched against the (trimmed) row names
-#'   of `mat`. Default `"idshort"`.
+#'   of `mat`. Default `"id"`.
 #' @param value_col  Column in `annot` providing the new row name. Default
 #'   `"name"`.
 #' @param trim       Regex applied via [base::sub()] to row names of `mat`
-#'   before matching, or `NULL` to skip trimming. Default `"\\..*$"` strips an
-#'   ENSEMBL-style version suffix.
+#'   before matching, or `NULL` (default) to skip trimming. Pass `"\\..*$"` to
+#'   strip an ENSEMBL-style version suffix (e.g. `ENSG00000000003.15` ->
+#'   `ENSG00000000003`).
 #' @param agg        Aggregation for rows that collapse to the same
 #'   `value_col`: `"mean"` (default) or `"geom_mean"` (see [geom_mean()]).
 #' @param drop_unmatched Logical. Drop rows whose trimmed id is missing from
@@ -190,9 +193,9 @@ pct_counts_per_sample <- function(mat,
 #' @export
 rename_rows_by_annotation <- function(mat,
                                       annot,
-                                      key_col        = "idshort",
+                                      key_col        = "id",
                                       value_col      = "name",
-                                      trim           = "\\..*$",
+                                      trim           = NULL,
                                       agg            = c("mean", "geom_mean"),
                                       drop_unmatched = TRUE) {
   agg <- match.arg(agg)
@@ -222,8 +225,6 @@ rename_rows_by_annotation <- function(mat,
   collapse_duplicate_rows(mat, new_keys, agg = agg)
 }
 
-# ---------------------------------------------------------------------------
-
 #' Collapse duplicate rows
 #'
 #' Given a genes \eqn{\times} samples matrix and a key vector of target row
@@ -244,7 +245,17 @@ rename_rows_by_annotation <- function(mat,
 collapse_duplicate_rows <- function(mat, keys, agg = c("mean", "geom_mean")) {
   agg <- match.arg(agg)
   stopifnot(length(keys) == nrow(mat))
-  if (!anyDuplicated(keys)) return(mat)
+
+  # Drop rows with an NA key up front (applies to unique and duplicate rows alike)
+  if (anyNA(keys)) {
+    keep <- !is.na(keys)
+    mat  <- mat[keep, , drop = FALSE]
+    keys <- keys[keep]
+  }
+  if (!anyDuplicated(keys)) {
+    rownames(mat) <- as.character(keys)
+    return(mat)
+  }
 
   dup_vals <- unique(keys[duplicated(keys)])
   is_dup   <- keys %in% dup_vals
@@ -263,16 +274,284 @@ collapse_duplicate_rows <- function(mat, keys, agg = c("mean", "geom_mean")) {
           col
         })
       }
-      Matrix::colMeans(rows)
+      colMeans(rows)
     } else {
       apply(rows, 2, geom_mean, na.rm = TRUE)
     }
   }))
   rownames(merged) <- dup_vals
 
-  # Drop NA-keyed rows
-  keep <- !is.na(rownames(merged))
-  rbind(unique_mat, merged[keep, , drop = FALSE])
+  # NA keys were dropped up front, so both blocks have valid rownames.
+  rbind(unique_mat, merged)
+}
+
+#' Filter low-expressed genes and apply variance-stabilising transformation
+#'
+#' Removes genes that fail a minimum-expression threshold, then applies
+#' [DESeq2::varianceStabilizingTransformation()] to the filtered count matrix.
+#'
+#' @param mat Integer (or coercible) matrix of raw read counts, genes × samples.
+#' @param min_count Minimum count threshold per sample. Genes are kept when
+#'   they reach this count in at least `min_frac` of samples. Default `1`.
+#' @param min_frac Minimum fraction of samples that must satisfy `min_count`.
+#'   Value in \[0, 1\]. Default `0.6`.
+#' @param blind Passed to [DESeq2::varianceStabilizingTransformation()].
+#'   `TRUE` (default) performs blind dispersion estimation, appropriate for QC
+#'   and unsupervised analysis. Set to `FALSE` when a `DESeqDataSet` with a
+#'   design formula has already been fitted.
+#' @param fit_type Dispersion fitting strategy passed to
+#'   [DESeq2::varianceStabilizingTransformation()]. One of `"parametric"`
+#'   (default), `"local"`, or `"mean"`.
+#' @param min_sample_total Minimum total count per sample. Samples with a
+#'   library size below this threshold are removed before VST. Default `1`
+#'   (removes only completely empty samples).
+#' @param size_factor_type Size factor estimation method passed to
+#'   `DESeq2::estimateSizeFactors()`. One of `"ratio"` (default, standard
+#'   geometric-mean method), `"poscounts"` (robust to zeros), or `"iterate"`.
+#'
+#' @return A numeric matrix of VST-transformed values, genes × samples.
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' vst_mat <- vst_counts(raw_counts, min_count = 1, min_frac = 0.6)
+#' }
+vst_counts <- function(mat, min_count = 1, min_frac = 0.6,
+                        min_sample_total = 1,
+                        blind = TRUE, fit_type = "parametric",
+                        size_factor_type = "ratio") {
+  if (!requireNamespace("DESeq2", quietly = TRUE))
+    rlang::abort("Package 'DESeq2' is required. Install with: BiocManager::install('DESeq2')")
+  if (!is.matrix(mat) && !is.data.frame(mat))
+    stop("`mat` must be a matrix or data frame.")
+  if (min_frac < 0 || min_frac > 1)
+    stop("`min_frac` must be in [0, 1].")
+
+  # Coerce to matrix: downstream integer casting and DESeq2 require a matrix.
+  if (is.data.frame(mat)) mat <- as.matrix(mat)
+
+  # Drop rows with NA or empty rownames (DESeq2 requires valid rownames)
+  rn <- rownames(mat)
+  if (!is.null(rn)) {
+    valid_rn  <- !is.na(rn) & nzchar(rn)
+    if (any(!valid_rn)) {
+      message(sprintf("Removing %d row(s) with NA/empty rownames", sum(!valid_rn)))
+      mat <- mat[valid_rn, , drop = FALSE]
+    }
+  }
+
+  # Drop samples below min_sample_total
+  col_sums  <- colSums(mat, na.rm = TRUE)
+  keep_cols <- col_sums >= min_sample_total
+  if (any(!keep_cols)) {
+    message(sprintf("Removing %d sample(s) with total counts < %d: %s",
+                    sum(!keep_cols), min_sample_total,
+                    paste(colnames(mat)[!keep_cols], collapse = ", ")))
+    mat <- mat[, keep_cols, drop = FALSE]
+  }
+
+  # Filter: keep genes expressed (>= min_count) in >= min_frac of samples
+  n_nonzero <- sum(rowSums(mat > 0) == ncol(mat))
+  message(sprintf(
+    "Genes with non-zero counts in ALL %d samples: %d / %d (%.1f%%)",
+    ncol(mat), n_nonzero, nrow(mat), 100 * n_nonzero / nrow(mat)
+  ))
+  n_pass    <- rowSums(mat >= min_count)
+  rows2keep <- n_pass >= ncol(mat) * min_frac
+  message(sprintf(
+    "Gene filter (count >= %d in >= %.0f%% of samples): %d / %d kept",
+    min_count, min_frac * 100, sum(rows2keep), nrow(mat)
+  ))
+  mat <- mat[rows2keep, , drop = FALSE]
+
+  # VST requires integer counts
+  mat <- round(mat, digits = 0)
+  storage.mode(mat) <- "integer"
+
+  # Build DESeqDataSet and estimate size factors with poscounts (handles zeros)
+  dds <- DESeq2::DESeqDataSetFromMatrix(
+    countData = mat,
+    colData   = data.frame(row.names = colnames(mat)),
+    design    = ~1
+  )
+  dds <- DESeq2::estimateSizeFactors(dds, type = size_factor_type)
+
+  SummarizedExperiment::assay(
+    DESeq2::varianceStabilizingTransformation(dds, blind = blind, fitType = fit_type)
+  )
+}
+
+#' Length-correct counts then apply DESeq2 size factor normalisation
+#'
+#' Divides raw counts by gene length (kb) to obtain RPK, then estimates
+#' per-sample size factors using either DESeq2's \code{ratio} or
+#' \code{poscounts} method. Size factors are computed on RPK, so they absorb
+#' both sequencing depth and gene-length effects; they will differ in scale
+#' from DESeq2 size factors computed on raw counts.
+#'
+#' @param counts Genes × samples integer (or numeric) matrix of raw counts.
+#' @param gene_lengths Either:
+#'   \itemize{
+#'     \item Named numeric vector of lengths in base pairs. If names are
+#'       present they must cover all \code{rownames(counts)} and will be
+#'       reordered to match.
+#'     \item Genes × samples numeric matrix of per-sample effective lengths
+#'       (e.g. \code{tximport$length}). Row and column names, if present,
+#'       must match those of \code{counts}.
+#'   }
+#' @param correct_length Logical. If \code{TRUE} (default), divide counts by
+#'   gene length (kb) to obtain RPK before size-factor estimation. Set to
+#'   \code{FALSE} when \code{counts} are already length-corrected (e.g.
+#'   \code{lengthScaledTPM}), in which case \code{gene_lengths} is ignored.
+#' @param sf_type Size factor estimation method:
+#'   \itemize{
+#'     \item \code{"poscounts"} (default): geometric mean uses total-n
+#'       denominator (zeros deflate the reference); median taken over genes
+#'       with positive RPK per sample. Robust for sparse data.
+#'     \item \code{"ratio"}: standard geometric mean (genes with any zero RPK
+#'       excluded entirely); median taken over all remaining genes. Requires
+#'       dense data; matches DESeq2's default \code{type = "ratio"}.
+#'   }
+#' @param zero_length How to handle zero-length genes:
+#'   \code{"na"} (default) sets affected RPK cells to \code{NA},
+#'   \code{"warn"} leaves them as \code{Inf},
+#'   \code{"error"} stops.
+#'
+#' @return Genes × samples numeric matrix of normalised RPK with attributes:
+#'   \code{size_factors} (named numeric vector),
+#'   \code{correct_length} (the logical passed in), and
+#'   \code{length_type} (\code{"vector"} or \code{"matrix"}, or \code{"none"}
+#'   when \code{correct_length = FALSE}).
+#' @export
+norm_length_sizefactor <- function(counts, gene_lengths = NULL,
+                                   correct_length = TRUE,
+                                   sf_type     = c("poscounts", "ratio"),
+                                   zero_length = c("na", "warn", "error")) {
+  stopifnot(is.matrix(counts))
+  sf_type     <- match.arg(sf_type)
+  zero_length <- match.arg(zero_length)
+
+  if (correct_length && is.null(gene_lengths))
+    stop("gene_lengths must be provided when correct_length = TRUE")
+
+  # ── Resolve gene_lengths to a genes × samples matrix ──────────────────────
+  if (correct_length) {
+    if (is.matrix(gene_lengths)) {
+      stopifnot(nrow(gene_lengths) == nrow(counts),
+                ncol(gene_lengths) == ncol(counts))
+      if (!is.null(rownames(gene_lengths)) && !is.null(rownames(counts))) {
+        missing <- setdiff(rownames(counts), rownames(gene_lengths))
+        if (length(missing) > 0)
+          stop("gene_lengths matrix is missing rows for ", length(missing),
+               " gene(s): ", paste(head(missing, 5), collapse = ", "),
+               if (length(missing) > 5) " ..." else "")
+        gene_lengths <- gene_lengths[rownames(counts), , drop = FALSE]
+      }
+      if (!is.null(colnames(gene_lengths)) && !is.null(colnames(counts)))
+        stopifnot(identical(colnames(gene_lengths), colnames(counts)))
+      length_type <- "matrix"
+    } else if (is.numeric(gene_lengths) && is.null(dim(gene_lengths))) {
+      if (!is.null(names(gene_lengths)) && !is.null(rownames(counts))) {
+        missing <- setdiff(rownames(counts), names(gene_lengths))
+        if (length(missing) > 0)
+          stop("gene_lengths is missing lengths for ", length(missing),
+               " gene(s): ", paste(head(missing, 5), collapse = ", "),
+               if (length(missing) > 5) " ..." else "")
+        gene_lengths <- gene_lengths[rownames(counts)]  # reorder to match
+      } else {
+        stopifnot(length(gene_lengths) == nrow(counts))
+      }
+      length_type <- "vector"
+    } else {
+      stop("gene_lengths must be a numeric vector or a genes x samples matrix")
+    }
+  }
+
+  # ── Diagnostics ───────────────────────────────────────────────────────────
+  n_nonzero_all <- sum(rowSums(counts > 0, na.rm = TRUE) == ncol(counts))
+  message(sprintf(
+    "Genes with non-zero counts in ALL %d samples: %d / %d (%.1f%%)",
+    ncol(counts), n_nonzero_all, nrow(counts), 100 * n_nonzero_all / nrow(counts)
+  ))
+
+  # ── Step 1: Length correction → RPK (skipped for lengthScaledTPM counts) ──
+  if (correct_length) {
+    # Vector case: sweep() avoids expanding gene_lengths to a full genes × samples
+    # matrix (saves ~n_genes × n_samples × 8 bytes of RAM).
+    if (length_type == "vector") {
+      rpk        <- sweep(counts, 1, gene_lengths / 1e3, FUN = "/")
+      zero_cells <- is.finite(gene_lengths) & gene_lengths == 0
+      if (any(zero_cells)) {
+        if (zero_length == "error") stop("Zero gene lengths detected; cannot compute RPK.")
+        if (zero_length == "warn")  warning("Zero gene lengths detected; affected RPK values are Inf")
+        if (zero_length == "na")    rpk[zero_cells, ] <- NA_real_
+      }
+    } else {
+      rpk        <- counts / (gene_lengths / 1e3)
+      zero_cells <- is.finite(gene_lengths) & gene_lengths == 0
+      if (any(zero_cells)) {
+        if (zero_length == "error") stop("Zero gene lengths detected; cannot compute RPK.")
+        if (zero_length == "warn")  warning("Zero gene lengths detected; affected RPK values are Inf")
+        if (zero_length == "na")    rpk[zero_cells] <- NA_real_
+      }
+    }
+  } else {
+    rpk <- counts  # length already corrected upstream (e.g. lengthScaledTPM)
+  }
+
+  # ── Step 2: Size factors on RPK ───────────────────────────────────────────
+  n_samples <- ncol(rpk)
+  log_rpk   <- log(rpk)                    # -Inf for zeros, NA for NA cells
+
+  if (sf_type == "poscounts") {
+    # Geo mean: zeros treated as log(1) = 0, denominator = n_total.
+    # Deflates reference for rarely-expressed genes; robust for sparse data.
+    log_rpk_pos <- log_rpk
+    log_rpk_pos[!is.finite(log_rpk_pos)] <- 0
+    geo_means <- exp(rowSums(log_rpk_pos) / n_samples)
+    geo_means[rowSums(rpk > 0, na.rm = TRUE) == 0] <- 0  # all-zero genes → 0
+
+    log_geo   <- log(geo_means)            # -Inf for all-zero genes
+    valid     <- is.finite(log_geo)        # genes detected in >= 1 sample
+    log_rpk_v <- log_rpk[valid, , drop = FALSE]
+    log_geo_v <- log_geo[valid]
+
+    size_factors <- apply(log_rpk_v, 2, function(lr) {
+      keep <- is.finite(lr)               # positive RPK in this sample
+      if (!any(keep)) return(NA_real_)
+      exp(median(lr[keep] - log_geo_v[keep]))
+    })
+
+  } else {
+    # ratio: standard geometric mean via rowMeans — genes with any non-finite
+    # log RPK (zeros or NA) get geo_mean = -Inf and are excluded entirely.
+    log_geo   <- rowMeans(log_rpk)         # -Inf if any zero/NA in the row
+    valid     <- is.finite(log_geo)        # genes with positive RPK in ALL samples
+    log_rpk_v <- log_rpk[valid, , drop = FALSE]
+    log_geo_v <- log_geo[valid]
+
+    size_factors <- apply(log_rpk_v, 2, function(lr) {
+      exp(median(lr - log_geo_v))         # all entries finite by construction
+    })
+  }
+  names(size_factors) <- colnames(counts)
+  message(sprintf(
+    "Genes used for size factor estimation (%s): %d / %d (%.1f%%)",
+    sf_type, sum(valid), nrow(counts), 100 * sum(valid) / nrow(counts)
+  ))
+
+  bad_sf <- !is.finite(size_factors) | size_factors == 0
+  if (any(bad_sf))
+    warning("Zero or non-finite size factors for sample(s): ",
+            paste(names(size_factors)[bad_sf], collapse = ", "),
+            ". No usable non-zero counts after length correction.")
+
+  # ── Step 3: Divide RPK by size factors ────────────────────────────────────
+  normalized <- t(t(rpk) / size_factors)
+  attr(normalized, "size_factors")    <- size_factors
+  attr(normalized, "correct_length")  <- correct_length
+  attr(normalized, "length_type")     <- if (correct_length) length_type else "none"
+  normalized
 }
 
 # ---------------------------------------------------------------------------
@@ -320,6 +599,9 @@ collapse_duplicate_rows <- function(mat, keys, agg = c("mean", "geom_mean")) {
 #'   Row names must be gene identifiers.
 #' @param class_vector A numeric vector of length `ncol(expr_matrix)`:
 #'   0 = control, 1 = case.
+#' @param var_method Formula used to estimate Var(Hedges' g). One of
+#'   `"DeltaMethod"` (default), `"DeltaMethod2"`, `"plugin"`, `"plugin2"`,
+#'   `"metaIntegrator"`, or `"effsize"`. See `notes/hedges_g_variance.md`.
 #' @return A list with:
 #'   - `es`: named numeric vector of Hedges' g per gene.
 #'   - `var`: named numeric vector of sampling variances per gene.
@@ -384,8 +666,6 @@ gene_hedges_g <- function(expr_matrix, class_vector,
   list(es = g, var = var_g)
 }
 
-# ---------------------------------------------------------------------------
-
 #' Calculate Fisher's z-transformed correlation and variance for each gene
 #'
 #' Correlates each gene's expression with a continuous outcome variable,
@@ -400,7 +680,10 @@ gene_hedges_g <- function(expr_matrix, class_vector,
 #' @param cor_method  `"spearman"` (default) or `"pearson"`.
 #' @return A list with:
 #'   - `es`: named numeric vector of Fisher's z values per gene.
-#'   - `var`: named numeric vector of sampling variances per gene.
+#'   - `var`: named numeric vector of sampling variances per gene. For Pearson
+#'     this is `1 / (n - 3)`; for Spearman it carries the Bonett & Wright (2000)
+#'     rank correction `(1 + r^2 / 2) / (n - 3)` (which reduces to `1 / (n - 3)`
+#'     when the correlation is zero).
 #' @export
 gene_fishers_z <- function(expr_matrix, outcome, cor_method = "spearman") {
 
@@ -423,11 +706,14 @@ gene_fishers_z <- function(expr_matrix, outcome, cor_method = "spearman") {
   # Fisher's z transformation: z = 0.5 * ln((1+r)/(1-r)) = atanh(r)
   z <- atanh(r)
 
-  # Variance of Fisher's z = 1 / (n_eff - 3), using per-gene complete-case n.
-  # Undefined for n_eff < 4 (formula divides by <= 0), so leave those as NA.
+  # Variance of Fisher's z, using per-gene complete-case n. Pearson: 1/(n-3).
+  # Spearman: the rank transform inflates it, so apply the Bonett & Wright
+  # (2000) factor (1 + r^2/2), which reduces to 1/(n-3) at r = 0.
+  # Undefined for n_eff < 4 (denominator <= 0), so leave those as NA.
   var_z <- rep(NA_real_, length(n_per_gene))
   ok    <- n_per_gene >= 4
-  var_z[ok] <- 1 / (n_per_gene[ok] - 3)
+  bw    <- if (identical(cor_method, "spearman")) 1 + r[ok]^2 / 2 else 1
+  var_z[ok] <- bw / (n_per_gene[ok] - 3)
   z[is.na(r)] <- NA
 
   names(z)     <- rownames(expr_matrix)
@@ -435,8 +721,6 @@ gene_fishers_z <- function(expr_matrix, outcome, cor_method = "spearman") {
 
   list(es = z, var = var_z)
 }
-
-# ---------------------------------------------------------------------------
 
 #' Back-transform pooled Fisher's z to a correlation coefficient
 #'
@@ -524,8 +808,6 @@ fisher_z_to_r <- function(z) tanh(z)
   else                   .random_meta(effect_sizes, variances)
 }
 
-# ---------------------------------------------------------------------------
-
 #' Construct a validated dataset for meta-analysis
 #'
 #' Creates a `meta_dataset` object for use with [meta_analysis()]. Validates
@@ -575,7 +857,7 @@ meta_dataset <- function(expr, class = NULL, outcome = NULL, label = NULL) {
 print.meta_dataset <- function(x, ...) {
   lbl <- if (!is.null(x$label)) paste0(" [", x$label, "]") else ""
   cat("meta_dataset", lbl, "\n",
-      " ", nrow(x$expr), "genes x", ncol(x$expr), "samples\n", sep = "")
+      "  ", nrow(x$expr), " genes x ", ncol(x$expr), " samples\n", sep = "")
   if (!is.null(x$class))
     cat("  binary outcome:", sum(x$class == 1, na.rm = TRUE), "cases /",
         sum(x$class == 0, na.rm = TRUE), "controls\n")
@@ -585,8 +867,6 @@ print.meta_dataset <- function(x, ...) {
         round(max(x$outcome, na.rm = TRUE), 2), "]\n")
   invisible(x)
 }
-
-# ---------------------------------------------------------------------------
 
 #' Run gene-level meta-analysis across multiple datasets
 #'
@@ -605,8 +885,8 @@ print.meta_dataset <- function(x, ...) {
 #'   An integer (e.g. `2`) or a proportion (e.g. `0.8` = 80% of studies).
 #'   Default `NULL` requires the gene to be present in **all** datasets.
 #' @param var_method  Formula used to estimate Var(Hedges' g) for binary
-#'   outcomes. One of `"DeltaMethod"` (default), `"Borenstein"`,
-#'   `"plugin"`, `"metaIntegrator"`, or `"effsize"`. Ignored for
+#'   outcomes. One of `"DeltaMethod"` (default), `"DeltaMethod2"`,
+#'   `"plugin"`, `"plugin2"`, `"metaIntegrator"`, or `"effsize"`. Ignored for
 #'   continuous outcomes. See `notes/hedges_g_variance.md` for details.
 #' @return A list with two elements:
 #'   \describe{
@@ -713,6 +993,9 @@ meta_analysis <- function(datasets, method = "random",
   # of looking up `x$es[gene]` per gene per dataset inside the loop.
   es_mat  <- vapply(es_list, function(x) x$es[common_genes],  numeric(length(common_genes)))
   var_mat <- vapply(es_list, function(x) x$var[common_genes], numeric(length(common_genes)))
+  # vapply returns a vector (not a matrix) when length(common_genes) == 1
+  if (!is.matrix(es_mat))  es_mat  <- matrix(es_mat,  nrow = 1)
+  if (!is.matrix(var_mat)) var_mat <- matrix(var_mat, nrow = 1)
   rownames(es_mat) <- rownames(var_mat) <- common_genes
 
   for (gi in seq_along(common_genes)) {
@@ -792,19 +1075,23 @@ meta_analysis <- function(datasets, method = "random",
   list(summary = results, per_dataset = per_ds_out)
 }
 
-# ---------------------------------------------------------------------------
-
 #' Meta-analysis of pairwise correlations across batches
 #'
 #' For each pair of variables, computes per-batch correlations via Fisher's
-#' z-transformation, then pools them using both fixed-effect and random-effects
-#' (DerSimonian-Laird) inverse-variance weighting.
+#' z-transformation, then pools them by inverse-variance weighting under a
+#' fixed-effect or DerSimonian-Laird random-effects model (selected via
+#' `method`).
 #'
 #' @param df A data frame containing all variables and the batch column.
 #' @param vars Character vector of variable names to correlate. All pairwise
 #'   combinations are tested. The order is preserved in the output.
 #' @param batch Name of the batch/grouping column in `df`. Default `"batch"`.
-#' @param method Correlation method: `"spearman"` (default) or `"pearson"`.
+#' @param method Pooling model: `"random"` (default, DerSimonian-Laird) or
+#'   `"fixed"` (inverse-variance). Determines which effect is reported and the
+#'   suffix on the output columns (`_random` or `_fixed`).
+#' @param cor_method Correlation method: `"spearman"` (default) or `"pearson"`.
+#'   For Spearman, the Fisher's z variance carries the Bonett & Wright (2000)
+#'   rank correction `(1 + r^2 / 2) / (n - 3)`; Pearson uses `1 / (n - 3)`.
 #' @param min_batches Minimum number of batches required for a pair to be
 #'   included in the summary. Default `2`.
 #' @param min_n Minimum per-batch sample size for that batch to enter
@@ -819,9 +1106,10 @@ meta_analysis <- function(datasets, method = "random",
 #' @return A list with two elements:
 #'   \describe{
 #'     \item{`summary`}{Data frame with one row per variable pair (in input
-#'       order): `var1`, `var2`, `k`, `n_total`, r/se/p/CI for fixed and
-#'       random effects, `Q`, `Q_pvalue`, `tau2`, `I2`, `FDR_fixed`,
-#'       `FDR_random`.}
+#'       order): `var1`, `var2`, `k`, `n_total`, then `r`, `se`, `p`, and CI
+#'       bounds for the chosen model (suffixed `_random` or `_fixed`, e.g.
+#'       `r_random`, `ci_random_lo`, `ci_random_hi`), plus `Q`, `Q_pvalue`,
+#'       `tau2`, `I2`, and `FDR_<method>`.}
 #'     \item{`per_batch`}{Data frame with per-batch correlations: `pair`,
 #'       `var1`, `var2`, `batch`, `n`, `r`, `se_z`, `ci_lo`, `ci_hi`.
 #'       `se_z` is the Fisher z-scale standard error.}
@@ -829,11 +1117,13 @@ meta_analysis <- function(datasets, method = "random",
 #'
 #' @export
 meta_corr <- function(df, vars, batch = "batch",
-                      method       = c("spearman", "pearson"),
+                      method       = c("random", "fixed"),
+                      cor_method   = c("spearman", "pearson"),
                       min_batches  = 2L,
                       min_n        = 4L,
                       conf.level   = 0.95) {
-  method <- match.arg(method)
+  method     <- match.arg(method)
+  cor_method <- match.arg(cor_method)
   .check_cols(df, c(vars, batch))
   df <- as.data.frame(df)
   if (min_n < 3L) stop("min_n must be >= 3 (correlation is undefined for n < 3).")
@@ -848,12 +1138,16 @@ meta_corr <- function(df, vars, batch = "batch",
 
   fisher_cap <- function(r) pmax(pmin(r, 0.999999), -0.999999)
 
+  # Fisher's z variance factor. Pearson: 1 (i.e. Var = 1/(n-3)). Spearman: the
+  # Bonett & Wright (2000) rank correction (1 + r^2/2), reducing to 1 at r = 0.
+  bw_factor <- function(r) if (identical(cor_method, "spearman")) 1 + r^2 / 2 else 1
+
+  # Model-specific columns use generic names during the loop; they are suffixed
+  # with the chosen `method` (_random / _fixed) once, after rbind.
   na_row <- function(v1, v2) data.frame(
     var1 = v1, var2 = v2, k = 0L, n_total = 0L,
-    r_fixed = NA_real_, se_fixed = NA_real_, p_fixed = NA_real_,
-    ci_fixed_lo = NA_real_, ci_fixed_hi = NA_real_,
-    r_random = NA_real_, se_random = NA_real_, p_random = NA_real_,
-    ci_random_lo = NA_real_, ci_random_hi = NA_real_,
+    r = NA_real_, se = NA_real_, p = NA_real_,
+    ci_lo = NA_real_, ci_hi = NA_real_,
     Q = NA_real_, Q_pvalue = NA_real_, tau2 = NA_real_, I2 = NA_real_
   )
 
@@ -869,12 +1163,12 @@ meta_corr <- function(df, vars, batch = "batch",
       x  <- x[ok]; y <- y[ok]; n <- length(x)
       if (n < min_n) return(NULL)
 
-      r    <- suppressWarnings(stats::cor(x, y, method = method))
+      r    <- suppressWarnings(stats::cor(x, y, method = cor_method))
       z    <- atanh(fisher_cap(r))
-      # Fisher's z variance = 1/(n-3) is undefined for n <= 3; epsilon-guard
-      # the SE so n = 3 batches (when opted in via min_n = 3) get a large but
-      # finite SE and ~zero pooling weight.
-      se_z <- 1 / sqrt(pmax(n - 3, 1e-9))
+      # Fisher's z variance is undefined for n <= 3; epsilon-guard the SE so
+      # n = 3 batches (when opted in via min_n = 3) get a large but finite SE
+      # and ~zero pooling weight. Spearman carries the Bonett-Wright factor.
+      se_z <- sqrt(bw_factor(r) / pmax(n - 3, 1e-9))
       ci_z <- z + c(-1, 1) * z_crit * se_z
 
       data.frame(
@@ -898,44 +1192,36 @@ meta_corr <- function(df, vars, batch = "batch",
     }
 
     z  <- atanh(fisher_cap(rb_valid$r))
-    # epsilon-guard parallels the per-batch SE: only matters when min_n = 3
-    vi <- 1 / pmax(rb_valid$n - 3, 1e-9)
-    w  <- 1 / vi
+    # epsilon-guard parallels the per-batch SE: only matters when min_n = 3.
+    # Spearman carries the Bonett-Wright (1 + r^2/2) rank correction.
+    vi <- bw_factor(rb_valid$r) / pmax(rb_valid$n - 3, 1e-9)
     k  <- nrow(rb_valid)
 
-    z_fe  <- sum(w * z) / sum(w)
-    se_fe <- sqrt(1 / sum(w))
-    p_fe  <- 2 * stats::pnorm(abs(z_fe / se_fe), lower.tail = FALSE)
-    ci_fe <- tanh(z_fe + c(-1, 1) * z_crit * se_fe)
-    r_fe  <- tanh(z_fe)
-
-    Q       <- sum(w * (z - z_fe)^2)
-    Q_pval  <- if (k > 1) stats::pchisq(Q, df = k - 1, lower.tail = FALSE) else NA_real_
-    cval    <- sum(w) - sum(w^2) / sum(w)
-    tau2    <- max(0, (Q - (k - 1)) / pmax(cval, 1e-12))
-    I2      <- if (k > 1) max(0, (Q - (k - 1)) / Q) * 100 else NA_real_
-
-    w_re  <- 1 / (vi + tau2)
-    z_re  <- sum(w_re * z) / sum(w_re)
-    se_re <- sqrt(1 / sum(w_re))
-    p_re  <- 2 * stats::pnorm(abs(z_re / se_re), lower.tail = FALSE)
-    ci_re <- tanh(z_re + c(-1, 1) * z_crit * se_re)
-    r_re  <- tanh(z_re)
+    # Pool on the Fisher-z scale using the shared inverse-variance helper
+    # (fixed or DerSimonian-Laird random effects). CIs use the requested
+    # conf.level, then everything is back-transformed to r via tanh().
+    pooled <- .meta_gene(z, vi, method = method)
+    ci     <- tanh(pooled$pooled_effect + c(-1, 1) * z_crit * pooled$se)
 
     res[[pi]] <- data.frame(
       var1 = v1, var2 = v2, k = k, n_total = sum(rb_valid$n),
-      r_fixed = r_fe, se_fixed = se_fe, p_fixed = p_fe,
-      ci_fixed_lo = ci_fe[1], ci_fixed_hi = ci_fe[2],
-      r_random = r_re, se_random = se_re, p_random = p_re,
-      ci_random_lo = ci_re[1], ci_random_hi = ci_re[2],
-      Q = Q, Q_pvalue = Q_pval, tau2 = tau2, I2 = I2
+      r = tanh(pooled$pooled_effect), se = pooled$se, p = pooled$p_value,
+      ci_lo = ci[1], ci_hi = ci[2],
+      Q = pooled$Q, Q_pvalue = pooled$Q_pvalue, tau2 = pooled$tau2, I2 = pooled$I2,
+      stringsAsFactors = FALSE
     )
   }
 
   out <- do.call(rbind, res)
   rownames(out) <- NULL
-  out$FDR_fixed  <- stats::p.adjust(out$p_fixed,  method = "BH")
-  out$FDR_random <- stats::p.adjust(out$p_random, method = "BH")
+
+  # Suffix the model-specific columns with the chosen method and add its FDR.
+  ren <- c(r = paste0("r_", method),  se = paste0("se_", method),
+           p = paste0("p_", method),  ci_lo = paste0("ci_", method, "_lo"),
+           ci_hi = paste0("ci_", method, "_hi"))
+  names(out)[match(names(ren), names(out))] <- ren
+  out[[paste0("FDR_", method)]] <-
+    stats::p.adjust(out[[paste0("p_", method)]], method = "BH")
 
   pb <- do.call(rbind, per_batch)
   rownames(pb) <- NULL
@@ -968,6 +1254,9 @@ meta_corr <- function(df, vars, batch = "batch",
 #'   `time = time_cutoff` and `event = 0`. Default `NULL` (no cutoff).
 #' @param time_unit Unit of `time_col`. One of `"days"` (default), `"months"`,
 #'   or `"years"`. Used to convert `time_cutoff` from years to the native unit.
+#' @param test Significance test for the gene coefficient: `"wald"` (default,
+#'   the Wald z-test from the model summary) or `"lrt"` (likelihood-ratio test
+#'   of the full model against the covariate-only / null model).
 #' @param conf.level Confidence level for hazard ratio CIs. Default `0.95`.
 #'
 #' @return A list with two elements (parallel to [meta_analysis()] /
@@ -1150,18 +1439,20 @@ gene_cox <- function(expr_matrix, meta_df,
   list(summary = summary_df, per_covariate = per_cov)
 }
 
-# ---------------------------------------------------------------------------
-
-#' Meta-analysis of pan-cancer Cox proportional hazards results
+#' Meta-analysis of Cox proportional hazards results across datasets
 #'
-#' Pools hazard ratios across cancer types (or any set of studies) using
-#' inverse-variance weighting on the log-HR scale. Supports both fixed-effect
-#' and DerSimonian-Laird random-effects models. The primary input is the named
-#' list produced by running [gene_cox()] separately for each cancer type.
+#' Pools hazard ratios across a set of datasets (e.g. cancer types, cohorts, or
+#' studies) using inverse-variance weighting on the log-HR scale. Supports both
+#' fixed-effect and DerSimonian-Laird random-effects models. The primary input
+#' is the named list produced by running [gene_cox()] separately on each
+#' dataset. A common application is pan-cancer pooling, where each element is
+#' one tumour type.
 #'
-#' @param pan_cox Named list of Cox results, one element per cancer type.
-#'   Each element is the list returned by [gene_cox()] (i.e. has a `$summary`
-#'   data frame with columns `gene`, `hr`, `hr_lo`, `hr_hi`, `p_value`).
+#' @param cox_list Named list of Cox results, one element per dataset (e.g.
+#'   cancer type, cohort, or study). Each element is the list returned by
+#'   [gene_cox()] (i.e. has a `$summary` data frame with columns `gene`, `hr`,
+#'   `hr_lo`, `hr_hi`, `p_value`). The list names label the datasets in the
+#'   output.
 #' @param method Pooling method: `"random"` (DerSimonian-Laird, default) or
 #'   `"fixed"` (inverse-variance).
 #' @param conf.level Confidence level for the pooled HR interval. Default
@@ -1173,37 +1464,37 @@ gene_cox <- function(expr_matrix, meta_df,
 #' @return A list with two elements:
 #'   \describe{
 #'     \item{`summary`}{Data frame with one row per gene/gene-set, ordered by
-#'       `pooled_p`. Columns: `gene_set`, `k` (cancer types contributing),
+#'       `pooled_p`. Columns: `gene_set`, `k` (datasets contributing),
 #'       `pooled_hr`, `pooled_hr_lo`, `pooled_hr_hi`, `pooled_p`, `Q`,
 #'       `Q_pvalue`, `I2`, `tau2`, `FDR`.}
-#'     \item{`per_cancer`}{Data frame with one row per cancer × gene-set:
-#'       `cancer`, `gene_set`, `hr`, `hr_lo`, `hr_hi`, `p_value`, `log_hr`,
-#'       `se_loghr`.}
+#'     \item{`per_dataset`}{Data frame with one row per dataset × gene-set:
+#'       `dataset`, `gene_set`, `hr`, `hr_lo`, `hr_hi`, `p_value`, `log_hr`,
+#'       `se_loghr`. `dataset` is taken from the names of `cox_list`.}
 #'   }
 #' @export
-meta_pan_cox <- function(pan_cox,
-                         method         = c("random", "fixed"),
-                         conf.level     = 0.95,
-                         cox_conf.level = 0.95) {
-  method       <- match.arg(method)
-  cancer_types <- names(pan_cox)
+meta_cox <- function(cox_list,
+                     method         = c("random", "fixed"),
+                     conf.level     = 0.95,
+                     cox_conf.level = 0.95) {
+  method        <- match.arg(method)
+  dataset_names <- names(cox_list)
 
   z_cox <- stats::qnorm((1 + cox_conf.level) / 2)  # to recover SE from stored CIs
   z_out <- stats::qnorm((1 + conf.level) / 2)       # for output CIs
 
-  # ── Build per-cancer long data frame ────────────────────────────────────────
-  # Each pan_cox[[ct]] is a gene_cox() result: list(summary, per_covariate).
-  per_cancer_rows <- lapply(cancer_types, function(ct) {
-    summ <- pan_cox[[ct]]$summary
+  # ── Build per-dataset long data frame ────────────────────────────────────────
+  # Each cox_list[[ds]] is a gene_cox() result: list(summary, per_covariate).
+  per_dataset_rows <- lapply(dataset_names, function(ds) {
+    summ <- cox_list[[ds]]$summary
     if (is.null(summ) || !is.data.frame(summ))
-      rlang::abort(paste0("`pan_cox[['", ct, "']]` does not look like a gene_cox() result ",
+      rlang::abort(paste0("`cox_list[['", ds, "']]` does not look like a gene_cox() result ",
                           "(missing `$summary` data frame)."))
     log_hr   <- log(summ$hr)
     se_loghr <- ifelse(!is.na(summ$hr_lo) & !is.na(summ$hr_hi) &
                        summ$hr_lo > 0 & summ$hr_hi > 0,
                        (log(summ$hr_hi) - log(summ$hr_lo)) / (2 * z_cox),
                        NA_real_)
-    data.frame(cancer   = ct,
+    data.frame(dataset  = ds,
                gene_set = summ$gene,
                hr       = summ$hr,
                hr_lo    = summ$hr_lo,
@@ -1213,13 +1504,13 @@ meta_pan_cox <- function(pan_cox,
                se_loghr = se_loghr,
                stringsAsFactors = FALSE)
   })
-  per_cancer <- do.call(rbind, per_cancer_rows)
-  rownames(per_cancer) <- NULL
-  gene_sets  <- unique(per_cancer$gene_set)
+  per_dataset <- do.call(rbind, per_dataset_rows)
+  rownames(per_dataset) <- NULL
+  gene_sets   <- unique(per_dataset$gene_set)
 
   # ── Meta-analyze each gene set ───────────────────────────────────────────────
   summary_rows <- lapply(gene_sets, function(gs) {
-    sub   <- per_cancer[per_cancer$gene_set == gs, , drop = FALSE]
+    sub   <- per_dataset[per_dataset$gene_set == gs, , drop = FALSE]
     valid <- is.finite(sub$log_hr) & is.finite(sub$se_loghr) & sub$se_loghr > 0
     k     <- sum(valid)
 
@@ -1253,7 +1544,290 @@ meta_pan_cox <- function(pan_cox,
   summary_df      <- summary_df[order(summary_df$pooled_p), ]
   rownames(summary_df) <- NULL
 
-  list(summary = summary_df, per_cancer = per_cancer)
+  list(summary = summary_df, per_dataset = per_dataset)
+}
+
+# ---------------------------------------------------------------------------
+# Logistic regression
+# ---------------------------------------------------------------------------
+
+#' Per-gene logistic regression against a binary outcome
+#'
+#' Fits a logistic regression of a binary outcome on each gene (or gene-set
+#' score) with optional adjustment covariates, returning the odds ratio and
+#' both Wald and likelihood-ratio-test p-values. This is the logistic analogue
+#' of [gene_cox()]; its output feeds [meta_logistic()] for cross-dataset pooling.
+#'
+#' @param expr_matrix Numeric matrix with genes (or gene-set scores) in rows and
+#'   samples in columns. Row names are the feature identifiers; column names must
+#'   match `rownames(meta_df)`.
+#' @param meta_df Data frame of sample metadata; row names identify samples.
+#'   Must contain `event_col` and any `covariates`.
+#' @param event_col Name of the binary outcome column in `meta_df`. Values must
+#'   be `0`/`1` or logical (coerced to integer; `1`/`TRUE` = event).
+#' @param covariates Character vector of adjustment covariate columns in
+#'   `meta_df`. Default `NULL` (unadjusted).
+#' @param test P-value reported in the `p_value` column: `"wald"` (default) or
+#'   `"lrt"` (likelihood-ratio test of the gene term). Both are always computed
+#'   and returned (`p_wald`, `p_lrt`).
+#' @param conf.level Confidence level for the odds-ratio interval. Default
+#'   `0.95`.
+#'
+#' @return A list with two elements:
+#'   \describe{
+#'     \item{`summary`}{Data frame, one row per gene: `gene`, `or`, `or_lo`,
+#'       `or_hi`, `log_or`, `se` (SE of `log_or`), `p_wald`, `p_lrt`, `p_value`
+#'       (the selected test), `delta_aic` (AIC of covariate-only model minus full
+#'       model; higher favours the gene), `n`, `n_events`.}
+#'     \item{`per_covariate`}{Data frame of covariate odds ratios per gene
+#'       (`gene`, `covariate`, `or`, `or_lo`, `or_hi`, `p_value`), or `NULL`
+#'       when no covariates are supplied.}
+#'   }
+#' @export
+gene_logistic <- function(expr_matrix, meta_df, event_col,
+                          covariates = NULL,
+                          test       = c("wald", "lrt"),
+                          conf.level = 0.95) {
+  test <- match.arg(test)
+  .check_cols(meta_df, c(event_col, covariates))
+
+  common_samples <- intersect(colnames(expr_matrix), rownames(meta_df))
+  if (length(common_samples) < 3L)
+    stop("Fewer than 3 samples matched between `expr_matrix` columns and `meta_df` row names.")
+
+  expr_matrix <- expr_matrix[, common_samples, drop = FALSE]
+  meta_sub    <- meta_df[common_samples, , drop = FALSE]
+
+  z_crit <- stats::qnorm((1 + conf.level) / 2)
+
+  cov_str <- if (length(covariates) > 0L)
+    paste("+", paste(covariates, collapse = " + ")) else ""
+  fml  <- stats::as.formula(paste0(event_col, " ~ .gene", cov_str))
+  # Null model for the LRT: covariate-only (or intercept-only when unadjusted).
+  fml0 <- if (length(covariates) > 0L)
+    stats::as.formula(paste0(event_col, " ~ ", paste(covariates, collapse = " + ")))
+  else
+    stats::as.formula(paste0(event_col, " ~ 1"))
+
+  na_cov <- if (length(covariates) > 0L)
+    stats::setNames(
+      lapply(covariates, function(v)
+        list(or = NA_real_, or_lo = NA_real_, or_hi = NA_real_, p_value = NA_real_)),
+      covariates
+    ) else NULL
+
+  na_result <- list(or = NA_real_, or_lo = NA_real_, or_hi = NA_real_,
+                    log_or = NA_real_, se = NA_real_, p_wald = NA_real_,
+                    p_lrt = NA_real_, delta_aic = NA_real_,
+                    n = NA_integer_, n_events = NA_integer_, covariates = na_cov)
+
+  results <- lapply(rownames(expr_matrix), function(gene) {
+    fit_df <- cbind(
+      meta_sub[, c(event_col, covariates), drop = FALSE],
+      .gene = as.numeric(expr_matrix[gene, ])
+    )
+    fit_df[[event_col]] <- as.integer(fit_df[[event_col]])
+
+    # Restrict fit and fit0 to complete cases on all variables in the larger
+    # model, so the LRT compares nested models on identical data.
+    keep <- stats::complete.cases(
+      fit_df[, c(".gene", event_col, covariates), drop = FALSE])
+    fit_df <- fit_df[keep, , drop = FALSE]
+    if (nrow(fit_df) < 3L) return(na_result)
+
+    fit  <- tryCatch(stats::glm(fml,  data = fit_df, family = stats::binomial()),
+                     error = function(e) NULL)
+    fit0 <- tryCatch(stats::glm(fml0, data = fit_df, family = stats::binomial()),
+                     error = function(e) NULL)
+    if (is.null(fit) || is.null(fit0)) return(na_result)
+    if (stats::nobs(fit) != stats::nobs(fit0)) return(na_result)  # guard N mismatch
+
+    s <- summary(fit)
+    if (!(".gene" %in% rownames(s$coefficients))) return(na_result)
+    coef_row <- s$coefficients[".gene", ]
+    log_or   <- unname(coef_row["Estimate"])
+    se_or    <- unname(coef_row["Std. Error"])
+
+    # Guard against separation / non-convergence (as in gene_cox()).
+    if (!is.finite(log_or) || !is.finite(se_or) ||
+        abs(log_or) > log(1e5) || se_or > 10) {
+      return(na_result)
+    }
+
+    lrt_stat <- 2 * as.numeric(stats::logLik(fit) - stats::logLik(fit0))
+    p_lrt    <- stats::pchisq(lrt_stat, df = 1, lower.tail = FALSE)
+
+    cov_results <- if (length(covariates) > 0L)
+      stats::setNames(lapply(covariates, function(v) {
+        # Factor covariates expand to "varLevel"; match by prefix as in gene_cox().
+        matched <- rownames(s$coefficients)[startsWith(rownames(s$coefficients), v)]
+        if (length(matched) == 0L)
+          return(list(or = NA_real_, or_lo = NA_real_, or_hi = NA_real_, p_value = NA_real_))
+        crow <- s$coefficients[matched[1L], ]
+        lor  <- unname(crow["Estimate"]); sor <- unname(crow["Std. Error"])
+        list(or      = exp(lor),
+             or_lo   = exp(lor - z_crit * sor),
+             or_hi   = exp(lor + z_crit * sor),
+             p_value = unname(crow["Pr(>|z|)"]))
+      }), covariates) else NULL
+
+    list(
+      or        = exp(log_or),
+      or_lo     = exp(log_or - z_crit * se_or),
+      or_hi     = exp(log_or + z_crit * se_or),
+      log_or    = log_or,
+      se        = se_or,
+      p_wald    = unname(coef_row["Pr(>|z|)"]),
+      p_lrt     = p_lrt,
+      delta_aic = stats::AIC(fit0) - stats::AIC(fit),
+      n         = as.integer(stats::nobs(fit)),
+      n_events  = sum(fit_df[[event_col]] == 1L),
+      covariates = cov_results
+    )
+  })
+  names(results) <- rownames(expr_matrix)
+
+  gene_names <- rownames(expr_matrix)
+  p_sel <- if (test == "wald")
+    vapply(results, `[[`, numeric(1L), "p_wald")
+  else
+    vapply(results, `[[`, numeric(1L), "p_lrt")
+
+  summary_df <- data.frame(
+    gene      = gene_names,
+    or        = vapply(results, `[[`, numeric(1L), "or"),
+    or_lo     = vapply(results, `[[`, numeric(1L), "or_lo"),
+    or_hi     = vapply(results, `[[`, numeric(1L), "or_hi"),
+    log_or    = vapply(results, `[[`, numeric(1L), "log_or"),
+    se        = vapply(results, `[[`, numeric(1L), "se"),
+    p_wald    = vapply(results, `[[`, numeric(1L), "p_wald"),
+    p_lrt     = vapply(results, `[[`, numeric(1L), "p_lrt"),
+    p_value   = p_sel,
+    delta_aic = vapply(results, `[[`, numeric(1L), "delta_aic"),
+    n         = vapply(results, function(r) if (is.null(r$n))        NA_integer_ else as.integer(r$n),        integer(1L)),
+    n_events  = vapply(results, function(r) if (is.null(r$n_events)) NA_integer_ else as.integer(r$n_events), integer(1L)),
+    stringsAsFactors = FALSE
+  )
+  rownames(summary_df) <- NULL
+
+  per_cov <- if (length(covariates) > 0L) {
+    rows <- lapply(gene_names, function(g) {
+      cv <- results[[g]]$covariates
+      if (is.null(cv)) return(NULL)
+      do.call(rbind, lapply(names(cv), function(v) {
+        data.frame(
+          gene      = g,
+          covariate = v,
+          or        = cv[[v]]$or,
+          or_lo     = cv[[v]]$or_lo,
+          or_hi     = cv[[v]]$or_hi,
+          p_value   = cv[[v]]$p_value,
+          stringsAsFactors = FALSE
+        )
+      }))
+    })
+    pc <- do.call(rbind, rows)
+    rownames(pc) <- NULL
+    pc
+  } else NULL
+
+  list(summary = summary_df, per_covariate = per_cov)
+}
+
+#' Meta-analysis of logistic regression results across datasets
+#'
+#' Pools odds ratios across a set of datasets (e.g. cohorts or studies) using
+#' inverse-variance weighting on the log-OR scale. Supports both fixed-effect
+#' and DerSimonian-Laird random-effects models. This is the logistic analogue
+#' of [meta_cox()]; the primary input is the named list produced by running
+#' [gene_logistic()] separately on each dataset.
+#'
+#' @param logistic_list Named list of logistic results, one element per dataset.
+#'   Each element is the list returned by [gene_logistic()] (i.e. has a
+#'   `$summary` data frame with columns `gene`, `log_or`, `se`). The list names
+#'   label the datasets in the output.
+#' @param method Pooling method: `"random"` (DerSimonian-Laird, default) or
+#'   `"fixed"` (inverse-variance).
+#' @param conf.level Confidence level for the pooled OR interval. Default
+#'   `0.95`.
+#'
+#' @return A list with two elements:
+#'   \describe{
+#'     \item{`summary`}{Data frame with one row per gene/gene-set, ordered by
+#'       `pooled_p`. Columns: `gene_set`, `k` (datasets contributing),
+#'       `pooled_or`, `pooled_or_lo`, `pooled_or_hi`, `pooled_p`, `Q`,
+#'       `Q_pvalue`, `I2`, `tau2`, `FDR`.}
+#'     \item{`per_dataset`}{Data frame with one row per dataset × gene-set:
+#'       `dataset`, `gene_set`, `or`, `or_lo`, `or_hi`, `p_value`, `log_or`,
+#'       `se`. `dataset` is taken from the names of `logistic_list`.}
+#'   }
+#' @export
+meta_logistic <- function(logistic_list,
+                          method     = c("random", "fixed"),
+                          conf.level = 0.95) {
+  method        <- match.arg(method)
+  dataset_names <- names(logistic_list)
+
+  z_out <- stats::qnorm((1 + conf.level) / 2)  # for output CIs
+
+  # ── Build per-dataset long data frame ────────────────────────────────────────
+  # Each logistic_list[[ds]] is a gene_logistic() result: list(summary, per_covariate).
+  per_dataset_rows <- lapply(dataset_names, function(ds) {
+    summ <- logistic_list[[ds]]$summary
+    if (is.null(summ) || !is.data.frame(summ))
+      rlang::abort(paste0("`logistic_list[['", ds, "']]` does not look like a ",
+                          "gene_logistic() result (missing `$summary` data frame)."))
+    data.frame(dataset  = ds,
+               gene_set = summ$gene,
+               or       = summ$or,
+               or_lo    = summ$or_lo,
+               or_hi    = summ$or_hi,
+               p_value  = summ$p_value,
+               log_or   = summ$log_or,
+               se       = summ$se,
+               stringsAsFactors = FALSE)
+  })
+  per_dataset <- do.call(rbind, per_dataset_rows)
+  rownames(per_dataset) <- NULL
+  gene_sets   <- unique(per_dataset$gene_set)
+
+  # ── Meta-analyze each gene set ───────────────────────────────────────────────
+  summary_rows <- lapply(gene_sets, function(gs) {
+    sub   <- per_dataset[per_dataset$gene_set == gs, , drop = FALSE]
+    valid <- is.finite(sub$log_or) & is.finite(sub$se) & sub$se > 0
+    k     <- sum(valid)
+
+    if (k == 0L) {
+      return(data.frame(gene_set = gs, k = 0L,
+                        pooled_or = NA_real_, pooled_or_lo = NA_real_,
+                        pooled_or_hi = NA_real_, pooled_p = NA_real_,
+                        Q = NA_real_, Q_pvalue = NA_real_,
+                        I2 = NA_real_, tau2 = NA_real_,
+                        stringsAsFactors = FALSE))
+    }
+
+    res <- .meta_gene(sub$log_or[valid], sub$se[valid]^2, method = method)
+    data.frame(
+      gene_set     = gs,
+      k            = k,
+      pooled_or    = exp(res$pooled_effect),
+      pooled_or_lo = exp(res$pooled_effect - z_out * res$se),
+      pooled_or_hi = exp(res$pooled_effect + z_out * res$se),
+      pooled_p     = res$p_value,
+      Q            = res$Q,
+      Q_pvalue     = res$Q_pvalue,
+      I2           = res$I2,
+      tau2         = res$tau2,
+      stringsAsFactors = FALSE
+    )
+  })
+
+  summary_df      <- do.call(rbind, summary_rows)
+  summary_df$FDR  <- stats::p.adjust(summary_df$pooled_p, method = "BH")
+  summary_df      <- summary_df[order(summary_df$pooled_p), ]
+  rownames(summary_df) <- NULL
+
+  list(summary = summary_df, per_dataset = per_dataset)
 }
 
 # ---------------------------------------------------------------------------
@@ -1302,268 +1876,4 @@ cell_proportions <- function(df, sample_col, cluster_col) {
   wide[, n_cells := total]
 
   wide
-}
-
-# ---------------------------------------------------------------------------
-# RNA-seq preprocessing
-# ---------------------------------------------------------------------------
-
-#' Filter low-expressed genes and apply variance-stabilising transformation
-#'
-#' Removes genes that fail a minimum-expression threshold, then applies
-#' [DESeq2::varianceStabilizingTransformation()] to the filtered count matrix.
-#'
-#' @param mat Integer (or coercible) matrix of raw read counts, genes × samples.
-#' @param min_count Minimum count threshold per sample. Genes are kept when
-#'   they reach this count in at least `min_frac` of samples. Default `1`.
-#' @param min_frac Minimum fraction of samples that must satisfy `min_count`.
-#'   Value in \[0, 1\]. Default `0.6`.
-#' @param blind Passed to [DESeq2::varianceStabilizingTransformation()].
-#'   `TRUE` (default) performs blind dispersion estimation, appropriate for QC
-#'   and unsupervised analysis. Set to `FALSE` when a `DESeqDataSet` with a
-#'   design formula has already been fitted.
-#' @param fit_type Dispersion fitting strategy passed to
-#'   [DESeq2::varianceStabilizingTransformation()]. One of `"parametric"`
-#'   (default), `"local"`, or `"mean"`.
-#' @param min_sample_total Minimum total count per sample. Samples with a
-#'   library size below this threshold are removed before VST. Default `1`
-#'   (removes only completely empty samples).
-#' @param size_factor_type Size factor estimation method passed to
-#'   [DESeq2::estimateSizeFactors()]. One of `"ratio"` (default, standard
-#'   geometric-mean method), `"poscounts"` (robust to zeros), or `"iterate"`.
-#'
-#' @return A numeric matrix of VST-transformed values, genes × samples.
-#' @export
-#'
-#' @examples
-#' \dontrun{
-#' vst_mat <- vst_counts(raw_counts, min_count = 1, min_frac = 0.6)
-#' }
-vst_counts <- function(mat, min_count = 1, min_frac = 0.6,
-                        min_sample_total = 1,
-                        blind = TRUE, fit_type = "parametric",
-                        size_factor_type = "ratio") {
-  if (!requireNamespace("DESeq2", quietly = TRUE))
-    rlang::abort("Package 'DESeq2' is required. Install with: BiocManager::install('DESeq2')")
-  if (!is.matrix(mat) && !is.data.frame(mat))
-    stop("`mat` must be a matrix or data frame.")
-  if (min_frac < 0 || min_frac > 1)
-    stop("`min_frac` must be in [0, 1].")
-
-  # Drop rows with NA or empty rownames (DESeq2 requires valid rownames)
-  rn <- rownames(mat)
-  if (!is.null(rn)) {
-    valid_rn  <- !is.na(rn) & nzchar(rn)
-    if (any(!valid_rn)) {
-      message(sprintf("Removing %d row(s) with NA/empty rownames", sum(!valid_rn)))
-      mat <- mat[valid_rn, , drop = FALSE]
-    }
-  }
-
-  # Drop samples below min_sample_total
-  col_sums  <- colSums(mat, na.rm = TRUE)
-  keep_cols <- col_sums >= min_sample_total
-  if (any(!keep_cols)) {
-    message(sprintf("Removing %d sample(s) with total counts < %d: %s",
-                    sum(!keep_cols), min_sample_total,
-                    paste(colnames(mat)[!keep_cols], collapse = ", ")))
-    mat <- mat[, keep_cols, drop = FALSE]
-  }
-
-  # Filter: keep genes expressed (>= min_count) in >= min_frac of samples
-  n_nonzero <- sum(rowSums(mat > 0) == ncol(mat))
-  message(sprintf(
-    "Genes with non-zero counts in ALL %d samples: %d / %d (%.1f%%)",
-    ncol(mat), n_nonzero, nrow(mat), 100 * n_nonzero / nrow(mat)
-  ))
-  n_pass    <- rowSums(mat >= min_count)
-  rows2keep <- n_pass >= ncol(mat) * min_frac
-  message(sprintf(
-    "Gene filter (count >= %d in >= %.0f%% of samples): %d / %d kept",
-    min_count, min_frac * 100, sum(rows2keep), nrow(mat)
-  ))
-  mat <- mat[rows2keep, , drop = FALSE]
-
-  # VST requires integer counts
-  mat <- round(mat, digits = 0)
-  storage.mode(mat) <- "integer"
-
-  # Build DESeqDataSet and estimate size factors with poscounts (handles zeros)
-  dds <- DESeq2::DESeqDataSetFromMatrix(
-    countData = mat,
-    colData   = data.frame(row.names = colnames(mat)),
-    design    = ~1
-  )
-  dds <- DESeq2::estimateSizeFactors(dds, type = size_factor_type)
-
-  SummarizedExperiment::assay(
-    DESeq2::varianceStabilizingTransformation(dds, blind = blind, fitType = fit_type)
-  )
-}
-
-#' Length-correct counts then apply DESeq2 size factor normalisation
-#'
-#' Divides raw counts by gene length (kb) to obtain RPK, then estimates
-#' per-sample size factors using either DESeq2's \code{ratio} or
-#' \code{poscounts} method. Size factors are computed on RPK, so they absorb
-#' both sequencing depth and gene-length effects; they will differ in scale
-#' from DESeq2 size factors computed on raw counts.
-#'
-#' @param counts Genes × samples integer (or numeric) matrix of raw counts.
-#' @param gene_lengths Either:
-#'   \itemize{
-#'     \item Named numeric vector of lengths in base pairs. If names are
-#'       present they must cover all \code{rownames(counts)} and will be
-#'       reordered to match.
-#'     \item Genes × samples numeric matrix of per-sample effective lengths
-#'       (e.g. \code{tximport$length}). Row and column names, if present,
-#'       must match those of \code{counts}.
-#'   }
-#' @param sf_type Size factor estimation method:
-#'   \itemize{
-#'     \item \code{"poscounts"} (default): geometric mean uses total-n
-#'       denominator (zeros deflate the reference); median taken over genes
-#'       with positive RPK per sample. Robust for sparse data.
-#'     \item \code{"ratio"}: standard geometric mean (genes with any zero RPK
-#'       excluded entirely); median taken over all remaining genes. Requires
-#'       dense data; matches DESeq2's default \code{type = "ratio"}.
-#'   }
-#' @param zero_length How to handle zero-length genes:
-#'   \code{"na"} (default) sets affected RPK cells to \code{NA},
-#'   \code{"warn"} leaves them as \code{Inf},
-#'   \code{"error"} stops.
-#'
-#' @return Genes × samples numeric matrix of normalised RPK with attributes:
-#'   \code{size_factors} (named numeric vector) and
-#'   \code{length_type} (\code{"vector"} or \code{"matrix"}).
-#' @export
-norm_length_sizefactor <- function(counts, gene_lengths = NULL,
-                                   correct_length = TRUE,
-                                   sf_type     = c("poscounts", "ratio"),
-                                   zero_length = c("na", "warn", "error")) {
-  stopifnot(is.matrix(counts))
-  sf_type     <- match.arg(sf_type)
-  zero_length <- match.arg(zero_length)
-
-  if (correct_length && is.null(gene_lengths))
-    stop("gene_lengths must be provided when correct_length = TRUE")
-
-  # ── Resolve gene_lengths to a genes × samples matrix ──────────────────────
-  if (correct_length) {
-    if (is.matrix(gene_lengths)) {
-      stopifnot(nrow(gene_lengths) == nrow(counts),
-                ncol(gene_lengths) == ncol(counts))
-      if (!is.null(rownames(gene_lengths)) && !is.null(rownames(counts))) {
-        missing <- setdiff(rownames(counts), rownames(gene_lengths))
-        if (length(missing) > 0)
-          stop("gene_lengths matrix is missing rows for ", length(missing),
-               " gene(s): ", paste(head(missing, 5), collapse = ", "),
-               if (length(missing) > 5) " ..." else "")
-        gene_lengths <- gene_lengths[rownames(counts), , drop = FALSE]
-      }
-      if (!is.null(colnames(gene_lengths)) && !is.null(colnames(counts)))
-        stopifnot(identical(colnames(gene_lengths), colnames(counts)))
-      length_type <- "matrix"
-    } else if (is.numeric(gene_lengths) && is.null(dim(gene_lengths))) {
-      if (!is.null(names(gene_lengths)) && !is.null(rownames(counts))) {
-        missing <- setdiff(rownames(counts), names(gene_lengths))
-        if (length(missing) > 0)
-          stop("gene_lengths is missing lengths for ", length(missing),
-               " gene(s): ", paste(head(missing, 5), collapse = ", "),
-               if (length(missing) > 5) " ..." else "")
-        gene_lengths <- gene_lengths[rownames(counts)]  # reorder to match
-      } else {
-        stopifnot(length(gene_lengths) == nrow(counts))
-      }
-      length_type <- "vector"
-    } else {
-      stop("gene_lengths must be a numeric vector or a genes x samples matrix")
-    }
-  }
-
-  # ── Diagnostics ───────────────────────────────────────────────────────────
-  n_nonzero_all <- sum(rowSums(counts > 0, na.rm = TRUE) == ncol(counts))
-  message(sprintf(
-    "Genes with non-zero counts in ALL %d samples: %d / %d (%.1f%%)",
-    ncol(counts), n_nonzero_all, nrow(counts), 100 * n_nonzero_all / nrow(counts)
-  ))
-
-  # ── Step 1: Length correction → RPK (skipped for lengthScaledTPM counts) ──
-  if (correct_length) {
-    # Vector case: sweep() avoids expanding gene_lengths to a full genes × samples
-    # matrix (saves ~n_genes × n_samples × 8 bytes of RAM).
-    if (length_type == "vector") {
-      rpk        <- sweep(counts, 1, gene_lengths / 1e3, FUN = "/")
-      zero_cells <- is.finite(gene_lengths) & gene_lengths == 0
-      if (any(zero_cells)) {
-        if (zero_length == "error") stop("Zero gene lengths detected; cannot compute RPK.")
-        if (zero_length == "warn")  warning("Zero gene lengths detected; affected RPK values are Inf")
-        if (zero_length == "na")    rpk[zero_cells, ] <- NA_real_
-      }
-    } else {
-      rpk        <- counts / (gene_lengths / 1e3)
-      zero_cells <- is.finite(gene_lengths) & gene_lengths == 0
-      if (any(zero_cells)) {
-        if (zero_length == "error") stop("Zero gene lengths detected; cannot compute RPK.")
-        if (zero_length == "warn")  warning("Zero gene lengths detected; affected RPK values are Inf")
-        if (zero_length == "na")    rpk[zero_cells] <- NA_real_
-      }
-    }
-  } else {
-    rpk <- counts  # length already corrected upstream (e.g. lengthScaledTPM)
-  }
-
-  # ── Step 2: Size factors on RPK ───────────────────────────────────────────
-  n_samples <- ncol(rpk)
-  log_rpk   <- log(rpk)                    # -Inf for zeros, NA for NA cells
-
-  if (sf_type == "poscounts") {
-    # Geo mean: zeros treated as log(1) = 0, denominator = n_total.
-    # Deflates reference for rarely-expressed genes; robust for sparse data.
-    log_rpk_pos <- log_rpk
-    log_rpk_pos[!is.finite(log_rpk_pos)] <- 0
-    geo_means <- exp(rowSums(log_rpk_pos) / n_samples)
-    geo_means[rowSums(rpk > 0, na.rm = TRUE) == 0] <- 0  # all-zero genes → 0
-
-    log_geo   <- log(geo_means)            # -Inf for all-zero genes
-    valid     <- is.finite(log_geo)        # genes detected in >= 1 sample
-    log_rpk_v <- log_rpk[valid, , drop = FALSE]
-    log_geo_v <- log_geo[valid]
-
-    size_factors <- apply(log_rpk_v, 2, function(lr) {
-      keep <- is.finite(lr)               # positive RPK in this sample
-      if (!any(keep)) return(NA_real_)
-      exp(median(lr[keep] - log_geo_v[keep]))
-    })
-
-  } else {
-    # ratio: standard geometric mean via rowMeans — genes with any non-finite
-    # log RPK (zeros or NA) get geo_mean = -Inf and are excluded entirely.
-    log_geo   <- rowMeans(log_rpk)         # -Inf if any zero/NA in the row
-    valid     <- is.finite(log_geo)        # genes with positive RPK in ALL samples
-    log_rpk_v <- log_rpk[valid, , drop = FALSE]
-    log_geo_v <- log_geo[valid]
-
-    size_factors <- apply(log_rpk_v, 2, function(lr) {
-      exp(median(lr - log_geo_v))         # all entries finite by construction
-    })
-  }
-  names(size_factors) <- colnames(counts)
-  message(sprintf(
-    "Genes used for size factor estimation (%s): %d / %d (%.1f%%)",
-    sf_type, sum(valid), nrow(counts), 100 * sum(valid) / nrow(counts)
-  ))
-
-  bad_sf <- !is.finite(size_factors) | size_factors == 0
-  if (any(bad_sf))
-    warning("Zero or non-finite size factors for sample(s): ",
-            paste(names(size_factors)[bad_sf], collapse = ", "),
-            ". No usable non-zero counts after length correction.")
-
-  # ── Step 3: Divide RPK by size factors ────────────────────────────────────
-  normalized <- t(t(rpk) / size_factors)
-  attr(normalized, "size_factors")    <- size_factors
-  attr(normalized, "correct_length")  <- correct_length
-  attr(normalized, "length_type")     <- if (correct_length) length_type else "none"
-  normalized
 }

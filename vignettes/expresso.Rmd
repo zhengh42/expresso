@@ -20,12 +20,17 @@ library(expresso)
 
 ## Overview
 
-**expresso** is a visualization-focused R package for transcriptome data
-analysis. It provides a consistent, publication-ready plotting layer over
+**expresso** is a toolkit for transcriptome data analysis spanning quality
+control, count-matrix preprocessing, gene-level meta-analysis, and
+publication-ready visualization. It provides a consistent layer over
 established tools (DESeq2, Seurat, edgeR) and works with either their native
 objects or plain data frames.
 
-Core capabilities:
+This vignette covers the visualization layer. For the meta-analysis toolkit
+(case/control, continuous, correlation, and survival pooling) see
+`vignette("meta-analysis", package = "expresso")`.
+
+Core plotting functions:
 
 | Function            | Use case                                       |
 |---------------------|------------------------------------------------|
@@ -33,8 +38,8 @@ Core capabilities:
 | `plot_ma()`         | MA plot from DE results                        |
 | `plot_pca()`        | PCA biplot of bulk RNA-seq samples             |
 | `plot_heatmap()`    | Gene expression heatmap                        |
+| `plot_forest()`     | Forest plot of meta-analysis results           |
 | `plot_dimred()`     | UMAP / t-SNE scatter for single-cell data      |
-| `plot_feature()`    | Gene expression on embedding                   |
 | `plot_violin()`     | Violin plot by cluster / group                 |
 | `plot_dotplot()`    | Dot plot of marker genes across clusters       |
 
@@ -64,9 +69,9 @@ Available palettes:
 
 ```{r palettes, fig.height=3}
 par(mfrow = c(1, 3))
-image(matrix(seq_len(9)), col = expresso_colors("diverging"),    main = "diverging")
+image(matrix(seq_len(9)), col = expresso_colors("diverging_bwr"),   main = "diverging_bwr")
 image(matrix(seq_len(9)), col = expresso_colors("sequential_blue"), main = "sequential_blue")
-image(matrix(seq_len(9)), col = expresso_colors("ylgnbu"),       main = "ylgnbu")
+image(matrix(seq_len(9)), col = expresso_colors("ylgnbu"),          main = "ylgnbu")
 ```
 
 ---
@@ -86,7 +91,9 @@ de_results <- data.frame(
 p <- plot_volcano(de_results, fc_cutoff = 1, pval_cutoff = 0.05,
                   title = "Condition A vs B")
 
-# Optionally label top genes
+# Optionally label the top genes. add_gene_labels() reads the y position from
+# `neg_log10_padj`, so add that column first.
+de_results$neg_log10_padj <- -log10(de_results$padj)
 p <- add_gene_labels(p, de_results, label_col = "gene", n = 10)
 p
 ```
@@ -142,9 +149,11 @@ plot_dimred(sc_df, x = "UMAP_1", y = "UMAP_2",
 
 ### Feature / gene expression plot
 
+Colour the embedding by a gene's expression via `color_by`:
+
 ```{r feature-plot}
-plot_feature(sc_df, features = c("CD3D", "CD8A"),
-             x = "UMAP_1", y = "UMAP_2")  # data frame mode
+plot_dimred(sc_df, x = "UMAP_1", y = "UMAP_2",
+            color_by = "CD3D", title = "CD3D expression")
 ```
 
 ### Violin plot

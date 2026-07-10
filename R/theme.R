@@ -46,13 +46,27 @@ EXPRESSO_LINE_SIZE <- 0.1
 #'
 #' @param text_size Base text size in pt. Default `10`.
 #' @param axis_text_size Axis tick label size in pt. Default `8`.
+#' @param axis_title_size Axis title size in pt. Default `10`.
+#' @param legend_text_size Legend text size in pt. Default `10`.
 #' @param text_color Color for all text and axis lines. Default `"#252525"`.
 #' @param line_size Line width for axis lines and ticks. Default `0.1`.
+#' @param show_axis Logical; draw axis lines, ticks, text, and titles. Default
+#'   `TRUE`. Set `FALSE` to blank them (e.g. for embeddings).
 #' @param grid Which major gridlines to draw: `"both"` (default), `"x"`,
 #'   `"y"`, or `"none"`.
-#' @param panel_background Fill color for the data panel. Default `NA` (transparent).
+#' @param panel_background Fill color for the data panel. Default `"white"`.
 #' @param plot_background Fill color for the entire figure. Default `NA` (transparent).
+#' @param legend_title Logical; show the legend title. Default `FALSE`.
 #' @param legend_position Legend position. Default `"right"`.
+#' @param legend_key_width,legend_key_height Legend key width/height in `"line"`
+#'   units. Defaults `0.1` / `0.2`.
+#' @param legend_justification Legend anchor point. Default `c(0, 0.5)`.
+#' @param legend_key_spacing_x,legend_key_spacing_y Spacing between legend keys
+#'   in `"line"` units. Default `0.1` each.
+#' @param facet_label_face Font face for facet strip labels. Default `"plain"`.
+#' @param show_facet_label Logical; show facet strip labels. Default `TRUE`.
+#' @param plot_margin Plot margin, a [ggplot2::margin()] object. Default a
+#'   `0.05` line margin on all sides.
 #'
 #' @return A `ggplot2::theme` object.
 #' @export

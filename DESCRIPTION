@@ -1,24 +1,23 @@
 Package: expresso
 Type: Package
-Title: Transcriptome Data Analysis and Visualization
+Title: expresso: Transcriptome Data Analysis and Visualization
 Version: 0.1.0
 Authors@R: person("Hong", "Zheng", email = "zhengh42@stanford.edu",
     role = c("aut", "cre"))
-Description: A visualization-focused toolkit for transcriptome data analysis,
-    providing a consistent and publication-ready plotting layer over established
-    Bioconductor and CRAN tools. Supports both bulk RNA-seq (volcano plots, MA
-    plots, PCA, heatmaps) and single-cell RNA-seq (dimensionality reduction,
-    feature plots, violin plots, dot plots) workflows.
+Description: A toolkit for transcriptome data analysis spanning quality
+    control, count-matrix preprocessing (filtering, normalization),
+    gene-level meta-analysis (effect size, correlation, and survival), and
+    publication-ready visualization, built as a consistent layer over
+    established Bioconductor and CRAN tools. Supports both bulk and
+    single-cell RNA-seq workflows.
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
 Imports:
-    ggplot2 (>= 3.4.0),
+    ggplot2 (>= 3.5.0),
     data.table (>= 1.14.0),
     scales (>= 1.2.0),
-    patchwork (>= 1.1.0),
     rlang (>= 1.1.0),
     methods
 Suggests:
@@ -30,7 +29,6 @@ Suggests:
     ComplexHeatmap,
     circlize,
     ggrepel,
-    dichromat,
     ggrastr,
     ggpubr,
     ggalluvial,
@@ -43,3 +41,4 @@ Config/testthat/edition: 3
 VignetteBuilder: knitr
 URL: https://github.com/zhengh42/expresso
 BugReports: https://github.com/zhengh42/expresso/issues
+Config/roxygen2/version: 8.0.0

@@ -6,7 +6,7 @@
 #'
 #' - **categorical** / **discrete_50**: for cell types, conditions, or cluster labels
 #' - **diverging_bwr**: for fold-change, correlation, z-scores, or enrichment scores
-#'   (blue-white-red; based on DarkRedtoBlue.12 when `dichromat` is installed)
+#'   (blue-white-red)
 #' - **sequential_blue** / **sequential_red** / **ylgnbu**: for gene expression intensity
 #'
 #' @name expresso-colors
@@ -83,7 +83,7 @@ NULL
     "#A50026"   # dark crimson
   ),
 
-  # White-to-darkblue sequential (for expression intensity)
+  # White-to-darkblue sequential
   sequential_blue = c(
     "#F7FBFF", "#DEEBF7", "#C6DBEF", "#9ECAE1",
     "#6BAED6", "#4292C6", "#2171B5", "#08519C", "#404b5c"
@@ -95,14 +95,13 @@ NULL
     "#FB6A4A", "#EF3B2C", "#CB181D", "#A50F15", "#67000D"
   ),
 
-  # Yellow-green-blue (YlGnBu) — good for expression on embeddings
+  # Yellow-green-blue (YlGnBu)
   ylgnbu = c(
     "#FFFFD9", "#EDF8B1", "#C7E9B4", "#7FCDBB",
     "#41B6C4", "#1D91C0", "#225EA8", "#253494", "#081D58"
   ),
 
-  # Blue-white-red diverging via DarkRedtoBlue.12 (dichromat).
-  # Hardcoded fallback used when dichromat is not installed.
+  # Blue-white-red diverging palette (ColorBrewer RdBu family).
   # Blue (negative) — white (zero) — red (positive); 13 colors.
   diverging_bwr = c(
     "#08306B", "#08519C", "#2171B5", "#4292C6", "#6BAED6", "#C6DBEF",
@@ -128,11 +127,14 @@ NULL
 #'
 #'   `"diverging_bwr"` is a 13-color blue-white-red palette (blue = negative,
 #'   white = zero, red = positive), suitable for z-scores and enrichment scores.
-#'   It uses the `DarkRedtoBlue.12` palette from the `dichromat` package when
-#'   available, and falls back to a built-in approximation otherwise.
-#' @param n Number of colors to return. For categorical palettes the default
-#'   returns all available colors; for continuous palettes `n = 9`.
-#'   Colors are interpolated when `n` exceeds the palette length.
+#' @param n Number of colors to return. Default `NULL` returns the full palette.
+#'   Continuous palettes (`"diverging_bwr"`, `"sequential_blue"`,
+#'   `"sequential_red"`, `"ylgnbu"`) are always interpolated across the whole
+#'   palette, so the gradient (and, for `"diverging_bwr"`, its symmetry) is
+#'   preserved for any `n`. Categorical palettes (`"categorical"`,
+#'   `"discrete_50"`) return the leading `n` colors when `n` is below the
+#'   palette length (they are ordered most- to least-distinct), and are
+#'   interpolated only when `n` exceeds it.
 #' @param reverse Logical; reverse the palette order. Default `FALSE`.
 #'
 #' @return A character vector of `n` hex color codes.
@@ -149,19 +151,22 @@ expresso_colors <- function(palette = c("categorical", "discrete_50", "diverging
                              reverse = FALSE) {
   palette <- match.arg(palette)
 
-  if (palette == "diverging_bwr" &&
-      requireNamespace("dichromat", quietly = TRUE)) {
-    raw <- dichromat::colorschemes$DarkRedtoBlue.12
-    pal <- c(raw[1:6], "#FFFFFF", raw[7:12])
-  } else {
-    pal <- .PALETTES[[palette]]
-  }
+  pal <- .PALETTES[[palette]]
 
   if (is.null(n)) {
     n <- length(pal)
   }
 
-  if (n > length(pal)) {
+  # Continuous palettes are gradients and must be interpolated across the whole
+  # palette (e.g. diverging_bwr keeps its symmetric dark-blue..white..dark-red
+  # range). Categorical palettes are ordered most->least distinct, so a smaller
+  # n takes the leading (most distinguishable) subset.
+  continuous <- palette %in% c("diverging_bwr", "sequential_blue",
+                               "sequential_red", "ylgnbu")
+
+  if (n == length(pal)) {
+    # use the palette as-is
+  } else if (continuous || n > length(pal)) {
     pal <- grDevices::colorRampPalette(pal)(n)
   } else {
     pal <- pal[seq_len(n)]
@@ -192,7 +197,6 @@ expresso_colors <- function(palette = c("categorical", "discrete_50", "diverging
 scale_color_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
   ggplot2::discrete_scale(
     aesthetics = "colour",
-    scale_name = "expresso",
     palette    = function(n) expresso_colors(palette, n = n, reverse = reverse),
     ...
   )
@@ -216,7 +220,6 @@ scale_colour_expresso <- scale_color_expresso
 scale_fill_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
   ggplot2::discrete_scale(
     aesthetics = "fill",
-    scale_name = "expresso",
     palette    = function(n) expresso_colors(palette, n = n, reverse = reverse),
     ...
   )

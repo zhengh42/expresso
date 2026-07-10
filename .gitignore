@@ -18,6 +18,7 @@ inst/doc/
 # Generated docs
 docs/
 man/*.Rd
+vignettes/*.html
 
 # OS
 .DS_Store

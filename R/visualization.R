@@ -63,6 +63,9 @@ plot_volcano <- function(data,
   data <- .as_df(data)
   .check_cols(data, c(fc_col, pval_col))
 
+  # -log10(p) with a floor so p = 0 does not produce Inf
+  neg_log10 <- function(p) -log10(pmax(p, 1e-300))
+
   # Defaults colors
   if (is.null(colors)) {
     colors <- c(up = "#C44E52", down = "#4C72B0", ns = "grey70")
@@ -71,7 +74,7 @@ plot_volcano <- function(data,
   # Classify genes
   data$.fc   <- data[[fc_col]]
   data$.pval <- data[[pval_col]]
-  data$.y    <- .neg_log10(data$.pval)
+  data$.y    <- neg_log10(data$.pval)
 
   data$.sig <- "ns"
   data$.sig[data$.fc >  fc_cutoff & !is.na(data$.pval) & data$.pval < pval_cutoff] <- "up"
@@ -98,7 +101,7 @@ plot_volcano <- function(data,
     ggplot2::theme(legend.position = "top")
 
   if (add_cutoff_lines) {
-    y_cut <- .neg_log10(pval_cutoff)
+    y_cut <- neg_log10(pval_cutoff)
     p <- p +
       ggplot2::geom_hline(yintercept = y_cut, linetype = "dashed",
                           colour = "grey40", linewidth = 0.4) +
@@ -106,6 +109,77 @@ plot_volcano <- function(data,
                           linetype = "dashed", colour = "grey40", linewidth = 0.4)
   }
 
+  p
+}
+
+# ---------------------------------------------------------------------------
+# Gene labels
+# ---------------------------------------------------------------------------
+
+#' Add gene labels to the top N significant points on a plot
+#'
+#' Annotates the most significant features (e.g., genes) on a scatter plot
+#' using `ggrepel` if available, falling back to `ggplot2::geom_text()`.
+#'
+#' @param p A `ggplot2` plot object.
+#' @param data A data frame with at least the columns mapped to `x`, `y`, and
+#'   a label column.
+#' @param label_col Column name (string) containing gene/feature labels.
+#' @param x_col Column name mapped to the x aesthetic. Default `"log2FoldChange"`.
+#' @param y_col Column name mapped to the y aesthetic. Default `"neg_log10_padj"`.
+#' @param n Top N features to label, ranked by `|x|` then `y`. Default `10`.
+#' @param size Text size. Default `3`.
+#' @param color Text color. Default `"grey20"`.
+#'
+#' @return The input `ggplot2` plot with labels added.
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' p <- plot_volcano(de_results)
+#' p <- add_gene_labels(p, de_results, label_col = "gene")
+#' }
+add_gene_labels <- function(p, data, label_col,
+                             x_col = "log2FoldChange",
+                             y_col = "neg_log10_padj",
+                             n = 10,
+                             size = 3,
+                             color = "grey20") {
+  .check_cols(data, c(label_col, x_col, y_col))
+
+  # Select top N by significance then effect size
+  top <- data[order(-data[[y_col]], -abs(data[[x_col]])), ]
+  top <- utils::head(top, n)
+
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    p <- p + ggrepel::geom_text_repel(
+      data    = top,
+      mapping = ggplot2::aes(
+        x     = .data[[x_col]],
+        y     = .data[[y_col]],
+        label = .data[[label_col]]
+      ),
+      size    = size,
+      colour  = color,
+      segment.colour = "grey60",
+      segment.size   = 0.3,
+      box.padding    = 0.4,
+      max.overlaps   = Inf,
+      inherit.aes    = FALSE
+    )
+  } else {
+    p <- p + ggplot2::geom_text(
+      data    = top,
+      mapping = ggplot2::aes(
+        x     = .data[[x_col]],
+        y     = .data[[y_col]],
+        label = .data[[label_col]]
+      ),
+      size   = size,
+      colour = color,
+      inherit.aes = FALSE
+    )
+  }
   p
 }
 
@@ -245,8 +319,8 @@ plot_pca <- function(mat,
 
   if (!is.matrix(mat)) mat <- as.matrix(mat)
 
-  # Select most variable genes
-  rv   <- apply(mat, 1, stats::var)
+  # Select most variable genes (vectorized row variance)
+  rv   <- .rowVars(mat)
   top  <- order(rv, decreasing = TRUE)[seq_len(min(ntop, nrow(mat)))]
   mat  <- mat[top, , drop = FALSE]
 
@@ -323,12 +397,20 @@ plot_pca <- function(mat,
 #'   z-scored TPM).
 #' @param scale_rows Logical; z-score scale each row (gene) before plotting.
 #'   Default `TRUE`.
+#' @param color_limit Numeric. When `scale_rows = TRUE`, the color scale spans
+#'   the symmetric range `[-color_limit, color_limit]` (z-score units); values
+#'   beyond it saturate to the end colors. Default `3`. Ignored when
+#'   `scale_rows = FALSE`, where the color scale instead spans the observed data
+#'   range so the palette is not saturated.
 #' @param col_annotation A data frame of sample annotations for the column
 #'   sidebar. Rownames must match `colnames(mat)`. Default `NULL`.
 #' @param row_annotation A data frame of gene annotations for the row sidebar.
 #'   Rownames must match `rownames(mat)`. Default `NULL`.
-#' @param color_palette Character vector of colors for the heatmap body. Default
-#'   uses the expresso diverging_bwr palette.
+#' @param color_palette Character vector of colors for the heatmap body. When
+#'   `NULL` (default), a palette is chosen to match `scale_rows`: the diverging
+#'   `diverging_bwr` palette for z-scores (`scale_rows = TRUE`), or the
+#'   sequential `sequential_blue` palette for unscaled expression
+#'   (`scale_rows = FALSE`).
 #' @param cluster_rows Logical; cluster rows. Default `TRUE`.
 #' @param cluster_cols Logical; cluster columns. Default `TRUE`.
 #' @param show_row_names Logical; show row names. Default `TRUE` if fewer than
@@ -347,6 +429,7 @@ plot_pca <- function(mat,
 #' plot_heatmap(mat)
 plot_heatmap <- function(mat,
                          scale_rows     = TRUE,
+                         color_limit    = 3,
                          col_annotation = NULL,
                          row_annotation = NULL,
                          color_palette  = NULL,
@@ -362,8 +445,13 @@ plot_heatmap <- function(mat,
     mat <- t(scale(t(mat)))
   }
 
+  # Default palette: diverging (centered at 0) for z-scores, sequential for
+  # raw/unscaled expression where a fixed zero-centered midpoint is meaningless.
   if (is.null(color_palette)) {
-    color_palette <- expresso_colors("diverging_bwr", n = 101)
+    color_palette <- if (scale_rows)
+      expresso_colors("diverging_bwr", n = 101)
+    else
+      expresso_colors("sequential_blue", n = 101)
   }
 
   if (is.null(show_row_names)) {
@@ -377,10 +465,17 @@ plot_heatmap <- function(mat,
     )
   }
 
-  col_fun <- circlize::colorRamp2(
-    seq(-3, 3, length.out = length(color_palette)),
-    color_palette
-  )
+  # Color breakpoints: symmetric [-color_limit, color_limit] for z-scores;
+  # for unscaled data, span the observed range so the palette isn't saturated.
+  if (scale_rows) {
+    breaks <- seq(-color_limit, color_limit, length.out = length(color_palette))
+  } else {
+    rng <- range(mat, na.rm = TRUE)
+    if (!all(is.finite(rng)) || diff(rng) == 0)
+      rng <- rng[1] + c(-1, 1) * (abs(rng[1]) + 1)  # degenerate/constant matrix
+    breaks <- seq(rng[1], rng[2], length.out = length(color_palette))
+  }
+  col_fun <- circlize::colorRamp2(breaks, color_palette)
 
   top_annot  <- NULL
   left_annot <- NULL
@@ -412,8 +507,6 @@ plot_heatmap <- function(mat,
   invisible(ht)
 }
 
-# Null-coalescing operator (internal use only)
-`%||%` <- function(a, b) if (!is.null(a)) a else b
 # ---------------------------------------------------------------------------
 # Internal helper: extract embedding + metadata from Seurat or data frame
 # ---------------------------------------------------------------------------
@@ -601,10 +694,12 @@ plot_dimred <- function(object,
 #' @param add_jitter Logical; overlay jittered points. Default `FALSE`.
 #' @param point_size Jitter point size. Default `0.3`.
 #' @param point_alpha Jitter alpha. Default `0.3`.
-#' @param ncol Number of columns when multiple features provided. Default `1`.
+#' @param ncol Number of facet columns when multiple features provided.
+#'   Default `1`.
 #' @param colors Named character vector or `NULL` to use expresso palette.
 #'
-#' @return A `ggplot2` / `patchwork` object.
+#' @return A `ggplot2` object. With multiple features, the features are laid out
+#'   as facets (`ncol` columns) with free y-axes.
 #' @export
 #'
 #' @examples
@@ -622,11 +717,15 @@ plot_violin <- function(object,
                         ncol        = 1,
                         colors      = NULL) {
 
-  plots <- lapply(features, function(feat) {
+  # Build one long data frame (.expr, .group, .feature) across all features,
+  # then facet by feature — a single ggplot, no cross-plot assembly needed.
+  parts <- lapply(features, function(feat) {
     if (is.data.frame(object)) {
       .check_cols(object, c(feat, group_by))
-      plot_df <- object[, c(feat, group_by)]
-      colnames(plot_df) <- c(".expr", ".group")
+      data.frame(.expr    = object[[feat]],
+                 .group   = as.character(object[[group_by]]),
+                 .feature = feat,
+                 stringsAsFactors = FALSE)
     } else {
       expr <- tryCatch(
         as.numeric(Seurat::FetchData(object, vars = feat, layer = slot)[[1]]),
@@ -636,38 +735,46 @@ plot_violin <- function(object,
         }
       )
       if (is.null(expr)) return(NULL)
-      plot_df <- data.frame(
-        .expr  = expr,
-        .group = as.character(object@meta.data[[group_by]])
-      )
+      data.frame(.expr    = expr,
+                 .group   = as.character(object@meta.data[[group_by]]),
+                 .feature = feat,
+                 stringsAsFactors = FALSE)
     }
-
-    plot_df$.group <- factor(plot_df$.group)
-
-    # Color scale
-    n_groups <- nlevels(plot_df$.group)
-    fill_vals <- if (!is.null(colors)) colors else expresso_colors("categorical", n = n_groups)
-    names(fill_vals) <- levels(plot_df$.group)
-
-    p <- ggplot2::ggplot(plot_df, ggplot2::aes(x = .group, y = .expr, fill = .group)) +
-      ggplot2::geom_violin(trim = TRUE, scale = "width", alpha = 0.8) +
-      ggplot2::scale_fill_manual(values = fill_vals, guide = "none") +
-      ggplot2::labs(title = feat, x = group_by, y = "Expression") +
-      theme_expresso(grid = "both") +
-      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
-
-    if (add_jitter) {
-      p <- p + ggplot2::geom_jitter(
-        width = 0.2, size = point_size, alpha = point_alpha, colour = "grey30"
-      )
-    }
-    p
   })
 
-  plots <- Filter(Negate(is.null), plots)
-  if (length(plots) == 0) rlang::abort("No valid features to plot.")
-  if (length(plots) == 1) return(plots[[1]])
-  patchwork::wrap_plots(plots, ncol = ncol)
+  parts <- Filter(Negate(is.null), parts)
+  if (length(parts) == 0) rlang::abort("No valid features to plot.")
+
+  plot_df <- do.call(rbind, parts)
+  plot_df$.group <- factor(plot_df$.group)
+  # Preserve the requested feature order in the facet strips
+  kept <- features[features %in% unique(plot_df$.feature)]
+  plot_df$.feature <- factor(plot_df$.feature, levels = kept)
+
+  # Color scale (the grouping column is shared across features)
+  n_groups  <- nlevels(plot_df$.group)
+  fill_vals <- if (!is.null(colors)) colors else expresso_colors("categorical", n = n_groups)
+  names(fill_vals) <- levels(plot_df$.group)
+
+  p <- ggplot2::ggplot(plot_df, ggplot2::aes(x = .group, y = .expr, fill = .group)) +
+    ggplot2::geom_violin(trim = TRUE, scale = "width", alpha = 0.8) +
+    ggplot2::scale_fill_manual(values = fill_vals, guide = "none") +
+    ggplot2::labs(x = group_by, y = "Expression") +
+    theme_expresso(grid = "both") +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+
+  if (add_jitter) {
+    p <- p + ggplot2::geom_jitter(
+      width = 0.2, size = point_size, alpha = point_alpha, colour = "grey30"
+    )
+  }
+
+  # One feature -> title; several -> facet grid with independent y-axes.
+  if (nlevels(plot_df$.feature) == 1) {
+    p + ggplot2::labs(title = levels(plot_df$.feature))
+  } else {
+    p + ggplot2::facet_wrap(~ .feature, scales = "free_y", ncol = ncol)
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -683,8 +790,8 @@ plot_violin <- function(object,
 #'
 #' @param object A `Seurat` object or a data frame with one column per feature
 #'   plus a `group_by` column (cells in rows).
-#' @param features Character vector of genes to plot (y-axis).
-#' @param group_by Column in Seurat metadata (or data frame) to group by (x-axis).
+#' @param features Character vector of genes to plot (x-axis).
+#' @param group_by Column in Seurat metadata (or data frame) to group by (y-axis).
 #' @param assay Seurat assay. Default `"RNA"`.
 #' @param slot Seurat slot. Default `"data"`.
 #' @param scale Logical; z-score scale average expression per gene across groups.
@@ -700,8 +807,7 @@ plot_violin <- function(object,
 #' @param cluster_groups Logical; order groups by hierarchical clustering.
 #'   Default `TRUE`.
 #' @param colors Character vector of colors for the fill gradient. Defaults to
-#'   `dichromat_pal("DarkRedtoBlue.12")(12)` if `dichromat` is installed,
-#'   otherwise falls back to the expresso diverging_bwr palette.
+#'   the expresso `diverging_bwr` palette (see [expresso_colors()]).
 #' @param feature_fontface Font face for feature (x-axis) labels. Default
 #'   `"italic"`.
 #' @param col_fontsize Font size for column (feature) labels on the x-axis.
@@ -830,7 +936,7 @@ plot_dotplot <- function(object,
   dot_df <- as.data.frame(dot_dt)
 
   # ── 6. Color palette ───────────────────────────────────────────────────────
-  if (is.null(colors)) colors <- .diverging_colors(12)
+  if (is.null(colors)) colors <- expresso_colors("diverging_bwr")
 
   # ── 7. Build plot ──────────────────────────────────────────────────────────
   fill_limits <- if (scale) c(-max_scale, max_scale) else NULL
@@ -900,7 +1006,8 @@ plot_dotplot <- function(object,
 #' @param color_type `"continuous"` (default) or `"discrete"`.
 #' @param colors Colour vector. For continuous: a gradient palette. For
 #'   discrete: a named vector whose names match factor levels. Defaults to
-#'   `scales::dichromat_pal("DarkRedtoBlue.12")(12)` when continuous.
+#'   the expresso `diverging_bwr` palette (see [expresso_colors()]) when
+#'   continuous.
 #' @param na_color Colour for `NA` values in discrete mapping. Default
 #'   `"grey87"`.
 #' @param quantile_lower,quantile_upper Quantile bounds for clamping continuous
@@ -910,6 +1017,8 @@ plot_dotplot <- function(object,
 #' @param seed Random seed for shuffling. Default `42`.
 #' @param point_size Point size. Default `0.5`.
 #' @param point_alpha Point alpha transparency. Default `0.4`.
+#' @param rasterize Logical; rasterize the point layer via
+#'   [ggrastr::geom_point_rast()] (requires `ggrastr`). Default `TRUE`.
 #' @param raster_dpi DPI for rasterized points. Default `100`.
 #' @param label Column name whose values are drawn as labels on each point.
 #'   `NULL` omits labels.
@@ -986,7 +1095,7 @@ plot_scatter <- function(df,
     if (!is.null(colors) && color_type == "discrete" && !is.null(names(colors)))
       df[[color_by]] <- factor(df[[color_by]], levels = names(colors))
     if (is.null(colors) && color_type == "continuous")
-      colors <- .diverging_colors(12)
+      colors <- expresso_colors("diverging_bwr")
     if (color_type == "continuous") {
       lo <- stats::quantile(df[[color_by]], quantile_lower, na.rm = TRUE)
       hi <- stats::quantile(df[[color_by]], quantile_upper, na.rm = TRUE)
@@ -994,10 +1103,9 @@ plot_scatter <- function(df,
     }
   }
 
-  # ── Shuffle rows ─────────────────────────────────────────────────────────────
+  # ── Shuffle rows (fixed seed, without clobbering the global RNG) ──────────────
   if (shuffle) {
-    set.seed(seed)
-    df <- df[sample(nrow(df)), ]
+    df <- df[.with_seed(seed, sample(nrow(df))), ]
   }
 
   # ── Base plot ────────────────────────────────────────────────────────────────
@@ -1260,19 +1368,25 @@ as_forest_data <- function(meta_out, gene = NULL,
                            has_summary, dfpolygon, datadfsummary, y_min,
                            labex, color, plottitle, textsize, strip_bg,
                            facet_font = "plain", extra_theme) {
+  # The summary row carries NA lower/upper/tile_width (it is drawn as a diamond
+  # polygon, not an errorbar/tile). Feed those two layers only the study rows so
+  # ggplot does not drop the NA row and emit a "Removed 1 row" warning.
+  studydf <- datadf[!is.na(datadf[["lower"]]) & !is.na(datadf[["tile_width"]]), ]
   Filter(Negate(is.null), list(
     ggplot2::theme_bw(),
-    ggplot2::geom_vline(xintercept = 0, linetype = 1, alpha = 0.9,
-                        color = "grey50", linewidth = 0.2),
+    ggplot2::geom_vline(xintercept = 0, linetype = 1, alpha = 0.6,
+                        color = "grey75", linewidth = 0.2),
     if (has_summary) ggplot2::geom_hline(
       yintercept = c(-0.5, 0.5), linetype = 1, alpha = 1,
       color = EXPRESSO_TEXT_COLOR, linewidth = EXPRESSO_LINE_SIZE),
     ggplot2::geom_errorbarh(
+      data = studydf,
       alpha = 0.8, height = 0.3, linewidth = 0.4,
       ggplot2::aes(xmax = .data[["upper"]], xmin = .data[["lower"]]),
       color = color
     ),
     ggplot2::geom_tile(
+      data = studydf,
       ggplot2::aes(width = .data[["tile_width"]]),
       height = tile_height, fill = color, color = NA
     ),
@@ -1541,7 +1655,7 @@ plot_alluvial <- function(labels_df, cols, top_n_flows = 5000, min_count = 50,
     ggplot2::scale_fill_gradientn(colours = pals::parula(256), name = "cluster") +
     ggplot2::scale_x_discrete(limits = cols) +
     ggplot2::scale_y_continuous(
-      breaks = seq(0, 2e6, by = 2e5),
+      breaks = scales::breaks_extended(5),
       labels = scales::label_scientific(),
       expand = ggplot2::expansion(mult = c(0, 0.05))
     ) +
