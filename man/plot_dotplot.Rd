@@ -62,7 +62,7 @@ Default \code{TRUE}.}
 Default \code{TRUE}.}
 
 \item{colors}{Character vector of colors for the fill gradient. Defaults to
-the expresso \code{diverging_bwr} palette (see \code{\link[=expresso_colors]{expresso_colors()}}).}
+the expresso \code{diverging_bwr2} palette (see \code{\link[=expresso_colors]{expresso_colors()}}).}
 
 \item{feature_fontface}{Font face for feature (x-axis) labels. Default
 \code{"italic"}.}
@@ -83,7 +83,11 @@ Default \code{8}.}
 \item{feature_side}{Which side to place feature labels: \code{"bottom"} (default)
 or \code{"top"}. \code{hjust}/\code{vjust} are adjusted automatically.}
 
-\item{colorbar_height}{Height of the color bar in \code{"line"} units. Default \code{3}.}
+\item{colorbar_height}{Height of the color bar. A bare number is read as
+\code{"line"} units (default \code{3}, i.e. ~1.5 cm on a 12 pt device); a
+\code{\link[grid:unit]{grid::unit()}} is used as given. \code{"line"} scales with the device
+pointsize rather than the theme font size, so pass an absolute unit
+(e.g. \code{grid::unit(1.5, "cm")}) for device-independent figures.}
 
 \item{colorbar_title}{Title shown to the left of the color bar. Default \code{NULL}
 (no title).}

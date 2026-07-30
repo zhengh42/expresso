@@ -5,8 +5,10 @@
 #' transcriptome data:
 #'
 #' - **categorical** / **discrete_50**: for cell types, conditions, or cluster labels
-#' - **diverging_bwr**: for fold-change, correlation, z-scores, or enrichment scores
-#'   (blue-white-red)
+#' - **diverging_bwr2** / **diverging_bwr**: for fold-change, correlation,
+#'   z-scores, or enrichment scores (blue-white-red). `diverging_bwr2` is the
+#'   package default for diverging data; `diverging_bwr` is the lower-chroma
+#'   ColorBrewer-derived alternative.
 #' - **sequential_blue** / **sequential_red** / **ylgnbu**: for gene expression intensity
 #'
 #' @name expresso-colors
@@ -107,6 +109,15 @@ NULL
     "#08306B", "#08519C", "#2171B5", "#4292C6", "#6BAED6", "#C6DBEF",
     "#FFFFFF",
     "#FCBBA1", "#FC9272", "#FB6A4A", "#EF3B2C", "#CB181D", "#67000D"
+  ),
+
+  # Blue-white-red diverging palette (dichromat "DarkRedtoBlue.12" family), with
+  # white spliced in at the midpoint. Higher-chroma and colour-blind safer than
+  # diverging_bwr; 13 colors.
+  diverging_bwr2 = c(
+    "#2A0BD9", "#264EFF", "#40A1FF", "#73DAFF", "#ABF8FF", "#E0FFFF",
+    "#FFFFFF",
+    "#FFFFBF", "#FFE099", "#FFAD73", "#F76E5E", "#D92632", "#A60021"
   )
 )
 
@@ -119,19 +130,23 @@ NULL
 #' Returns a character vector of hex color codes for the requested palette.
 #'
 #' @param palette Name of the palette. One of `"categorical"`, `"discrete_50"`,
-#'   `"diverging_bwr"`, `"sequential_blue"`, `"sequential_red"`, `"ylgnbu"`.
-#'   Default `"categorical"`.
+#'   `"diverging_bwr2"`, `"diverging_bwr"`, `"sequential_blue"`,
+#'   `"sequential_red"`, `"ylgnbu"`. Default `"categorical"`.
 #'
 #'   `"discrete_50"` is a 50-color palette ordered from most to least distinct,
 #'   so plots using `n < 50` always receive the most distinguishable subset.
 #'
-#'   `"diverging_bwr"` is a 13-color blue-white-red palette (blue = negative,
-#'   white = zero, red = positive), suitable for z-scores and enrichment scores.
+#'   `"diverging_bwr2"` and `"diverging_bwr"` are 13-color blue-white-red
+#'   palettes (blue = negative, white = zero, red = positive), suitable for
+#'   z-scores and enrichment scores. `"diverging_bwr2"` is the higher-chroma
+#'   dichromat-derived palette used by default across the package;
+#'   `"diverging_bwr"` is the softer ColorBrewer-derived alternative. The
+#'   abbreviation `"diverging"` resolves to `"diverging_bwr2"`.
 #' @param n Number of colors to return. Default `NULL` returns the full palette.
-#'   Continuous palettes (`"diverging_bwr"`, `"sequential_blue"`,
-#'   `"sequential_red"`, `"ylgnbu"`) are always interpolated across the whole
-#'   palette, so the gradient (and, for `"diverging_bwr"`, its symmetry) is
-#'   preserved for any `n`. Categorical palettes (`"categorical"`,
+#'   Continuous palettes (`"diverging_bwr2"`, `"diverging_bwr"`,
+#'   `"sequential_blue"`, `"sequential_red"`, `"ylgnbu"`) are always interpolated
+#'   across the whole palette, so the gradient (and, for the diverging palettes,
+#'   their symmetry) is preserved for any `n`. Categorical palettes (`"categorical"`,
 #'   `"discrete_50"`) return the leading `n` colors when `n` is below the
 #'   palette length (they are ordered most- to least-distinct), and are
 #'   interpolated only when `n` exceeds it.
@@ -143,12 +158,22 @@ NULL
 #' @examples
 #' expresso_colors("categorical", n = 8)
 #' expresso_colors("discrete_50", n = 20)
-#' expresso_colors("diverging_bwr", n = 13)
-expresso_colors <- function(palette = c("categorical", "discrete_50", "diverging_bwr",
+#' expresso_colors("diverging_bwr2", n = 13)
+expresso_colors <- function(palette = c("categorical", "discrete_50",
+                                         "diverging_bwr2", "diverging_bwr",
                                          "sequential_blue", "sequential_red",
                                          "ylgnbu"),
                              n = NULL,
                              reverse = FALSE) {
+  # Before diverging_bwr2 existed, match.arg() resolved the abbreviation
+  # "diverging" to diverging_bwr. Two diverging palettes make that prefix
+  # ambiguous, so point it at the current default instead of erroring on code
+  # that predates the second palette. The exact name still wins.
+  if (is.character(palette) && length(palette) == 1L &&
+      startsWith(palette, "diverging") && !identical(palette, "diverging_bwr") &&
+      startsWith("diverging_bwr", palette))
+    palette <- "diverging_bwr2"
+
   palette <- match.arg(palette)
 
   pal <- .PALETTES[[palette]]
@@ -161,8 +186,8 @@ expresso_colors <- function(palette = c("categorical", "discrete_50", "diverging
   # palette (e.g. diverging_bwr keeps its symmetric dark-blue..white..dark-red
   # range). Categorical palettes are ordered most->least distinct, so a smaller
   # n takes the leading (most distinguishable) subset.
-  continuous <- palette %in% c("diverging_bwr", "sequential_blue",
-                               "sequential_red", "ylgnbu")
+  continuous <- palette %in% c("diverging_bwr", "diverging_bwr2",
+                               "sequential_blue", "sequential_red", "ylgnbu")
 
   if (n == length(pal)) {
     # use the palette as-is
@@ -230,8 +255,8 @@ scale_fill_expresso <- function(palette = "categorical", reverse = FALSE, ...) {
 #' A continuous `ggplot2` color scale using an expresso palette. Suitable for
 #' gene expression intensity on embeddings or heatmaps.
 #'
-#' @param palette Palette name. Default `"sequential_blue"`. Use `"diverging_bwr"`
-#'   for fold-change data centered at zero.
+#' @param palette Palette name. Default `"sequential_blue"`. Use
+#'   `"diverging_bwr2"` for fold-change data centered at zero.
 #' @param reverse Logical; reverse the palette. Default `FALSE`.
 #' @param ... Additional arguments passed to [ggplot2::scale_color_gradientn()].
 #'

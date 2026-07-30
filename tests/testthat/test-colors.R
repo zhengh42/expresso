@@ -25,10 +25,30 @@ test_that("expresso_colors() errors on unknown palette", {
   expect_error(expresso_colors("nope"), "arg")
 })
 
-test_that("expresso_colors() diverging_bwr is centered on white", {
-  cols <- expresso_colors("diverging_bwr", n = 13)
-  expect_length(cols, 13)
-  expect_equal(toupper(cols[7]), "#FFFFFF")
+test_that("expresso_colors() diverging palettes are centered on white", {
+  for (pal in c("diverging_bwr", "diverging_bwr2")) {
+    cols <- expresso_colors(pal, n = 13)
+    expect_length(cols, 13)
+    expect_equal(toupper(cols[7]), "#FFFFFF")
+  }
+})
+
+test_that("the 'diverging' abbreviation resolves to diverging_bwr2", {
+  expect_equal(expresso_colors("diverging", n = 13),
+               expresso_colors("diverging_bwr2", n = 13))
+  # the exact name is never redirected: it still returns the ColorBrewer ramp
+  expect_equal(toupper(expresso_colors("diverging_bwr")[1]), "#08306B")
+  expect_equal(toupper(expresso_colors("diverging_bwr2")[1]), "#2A0BD9")
+  expect_false(identical(expresso_colors("diverging_bwr"),
+                         expresso_colors("diverging_bwr2")))
+})
+
+test_that("diverging_bwr2 is the default palette for diverging data", {
+  expect_equal(plot_dotplot(
+    data.frame(g1 = rnorm(30), g2 = rnorm(30), grp = rep(c("a", "b", "c"), 10)),
+    features = c("g1", "g2"), group_by = "grp"
+  )$scales$get_scales("fill")$palette(seq(0, 1, length.out = 13)),
+  expresso_colors("diverging_bwr2"), ignore_attr = TRUE)
 })
 
 test_that("expresso_colors() interpolates continuous palettes without head-slicing", {

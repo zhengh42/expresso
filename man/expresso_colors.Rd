@@ -5,28 +5,32 @@
 \title{Retrieve an expresso color palette}
 \usage{
 expresso_colors(
-  palette = c("categorical", "discrete_50", "diverging_bwr", "sequential_blue",
-    "sequential_red", "ylgnbu"),
+  palette = c("categorical", "discrete_50", "diverging_bwr2", "diverging_bwr",
+    "sequential_blue", "sequential_red", "ylgnbu"),
   n = NULL,
   reverse = FALSE
 )
 }
 \arguments{
 \item{palette}{Name of the palette. One of \code{"categorical"}, \code{"discrete_50"},
-\code{"diverging_bwr"}, \code{"sequential_blue"}, \code{"sequential_red"}, \code{"ylgnbu"}.
-Default \code{"categorical"}.
+\code{"diverging_bwr2"}, \code{"diverging_bwr"}, \code{"sequential_blue"},
+\code{"sequential_red"}, \code{"ylgnbu"}. Default \code{"categorical"}.
 
 \code{"discrete_50"} is a 50-color palette ordered from most to least distinct,
 so plots using \code{n < 50} always receive the most distinguishable subset.
 
-\code{"diverging_bwr"} is a 13-color blue-white-red palette (blue = negative,
-white = zero, red = positive), suitable for z-scores and enrichment scores.}
+\code{"diverging_bwr2"} and \code{"diverging_bwr"} are 13-color blue-white-red
+palettes (blue = negative, white = zero, red = positive), suitable for
+z-scores and enrichment scores. \code{"diverging_bwr2"} is the higher-chroma
+dichromat-derived palette used by default across the package;
+\code{"diverging_bwr"} is the softer ColorBrewer-derived alternative. The
+abbreviation \code{"diverging"} resolves to \code{"diverging_bwr2"}.}
 
 \item{n}{Number of colors to return. Default \code{NULL} returns the full palette.
-Continuous palettes (\code{"diverging_bwr"}, \code{"sequential_blue"},
-\code{"sequential_red"}, \code{"ylgnbu"}) are always interpolated across the whole
-palette, so the gradient (and, for \code{"diverging_bwr"}, its symmetry) is
-preserved for any \code{n}. Categorical palettes (\code{"categorical"},
+Continuous palettes (\code{"diverging_bwr2"}, \code{"diverging_bwr"},
+\code{"sequential_blue"}, \code{"sequential_red"}, \code{"ylgnbu"}) are always interpolated
+across the whole palette, so the gradient (and, for the diverging palettes,
+their symmetry) is preserved for any \code{n}. Categorical palettes (\code{"categorical"},
 \code{"discrete_50"}) return the leading \code{n} colors when \code{n} is below the
 palette length (they are ordered most- to least-distinct), and are
 interpolated only when \code{n} exceeds it.}
@@ -42,5 +46,5 @@ Returns a character vector of hex color codes for the requested palette.
 \examples{
 expresso_colors("categorical", n = 8)
 expresso_colors("discrete_50", n = 20)
-expresso_colors("diverging_bwr", n = 13)
+expresso_colors("diverging_bwr2", n = 13)
 }

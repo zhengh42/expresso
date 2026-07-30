@@ -156,6 +156,59 @@ test_that("plot_scatter() returns a ggplot with no color mapping", {
   expect_s3_class(p, "ggplot")
 })
 
+test_that("plot_scatter() colorbar_height/width size the continuous colour bar", {
+  skip_if_not_installed("ggrastr")
+  .bar <- function(...) {
+    p <- plot_scatter(.make_scatter_df(), x = "UMAP1", y = "UMAP2",
+                      color_by = "score", color_type = "continuous", ...)
+    key <- p$scales$get_scales("colour")$guide$params$theme
+    c(h = as.numeric(grid::convertHeight(key$legend.key.height, "cm")),
+      w = if (is.null(key$legend.key.width)) NA_real_
+          else as.numeric(grid::convertWidth(key$legend.key.width, "cm")))
+  }
+  expect_equal(unname(.bar()), c(1.6, 0.05))      # defaults, in cm
+  expect_equal(unname(.bar(colorbar_height = 0.6, colorbar_width = 0.15)),
+               c(0.6, 0.15))
+  # NULL leaves that dimension to the theme rather than pinning it
+  expect_true(is.na(.bar(colorbar_width = NULL)["w"]))
+  # bare numbers are cm; grid units pass through untouched
+  expect_equal(unname(.bar(colorbar_height = grid::unit(6, "mm"))["h"]), 0.6)
+  expect_error(.bar(colorbar_height = c(1, 2)), "single number or a grid::unit")
+
+  # Rendered width, not just the guide params: an explicit colorbar_width = NULL
+  # must inherit legend.key.width from the theme rather than resetting it to
+  # ggplot2's 1.2-line default (which is ~12x wider than theme_expresso's).
+  .rendered_bar_w <- function(...) {
+    p <- plot_scatter(.make_scatter_df(), x = "UMAP1", y = "UMAP2",
+                      color_by = "score", color_type = "continuous", ...) +
+      theme_expresso()
+    g <- ggplot2::ggplotGrob(p)
+    inner <- g$grobs[[grep("guide-box-right", g$layout$name)]]$grobs[[1]]
+    grid::convertWidth(inner$widths[2], "cm", valueOnly = TRUE)
+  }
+  theme_w <- grid::convertWidth(
+    grid::unit(eval(formals(theme_expresso)$legend_key_width), "line"),
+    "cm", valueOnly = TRUE)
+  expect_equal(.rendered_bar_w(colorbar_width = NULL), theme_w, tolerance = 1e-3)
+  expect_equal(.rendered_bar_w(), 0.05, tolerance = 1e-3)
+  expect_equal(.rendered_bar_w(colorbar_width = 0.15), 0.15, tolerance = 1e-3)
+})
+
+test_that("plot_dotplot() colorbar_height keeps line units for bare numbers", {
+  df <- data.frame(g1 = rnorm(30), g2 = rnorm(30), g3 = rnorm(30),
+                   grp = rep(c("a", "b", "c"), 10))
+  .h <- function(...) {
+    p <- plot_dotplot(df, features = c("g1", "g2", "g3"), group_by = "grp", ...)
+    g <- ggplot2::ggplotGrob(p)
+    i <- grep("guide-box-right", g$layout$name)
+    grid::convertHeight(sum(g$grobs[[i]]$heights), "cm", valueOnly = TRUE)
+  }
+  # the default `3` is 3 lines, not 3 cm — an explicit equivalent unit matches
+  expect_equal(.h(), .h(colorbar_height = grid::unit(3, "line")))
+  expect_equal(.h(), .h(colorbar_height = grid::unit(1.524, "cm")), tolerance = 1e-3)
+  expect_gt(.h(colorbar_height = 6), .h())
+})
+
 # ── Input validation ──────────────────────────────────────────────────────────
 
 test_that("plot_scatter() errors when x column is missing", {

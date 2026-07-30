@@ -40,7 +40,7 @@ Rownames must match \code{rownames(mat)}. Default \code{NULL}.}
 
 \item{color_palette}{Character vector of colors for the heatmap body. When
 \code{NULL} (default), a palette is chosen to match \code{scale_rows}: the diverging
-\code{diverging_bwr} palette for z-scores (\code{scale_rows = TRUE}), or the
+\code{diverging_bwr2} palette for z-scores (\code{scale_rows = TRUE}), or the
 sequential \code{sequential_blue} palette for unscaled expression
 (\code{scale_rows = FALSE}).}
 

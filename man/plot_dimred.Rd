@@ -19,7 +19,9 @@ plot_dimred(
   repel = TRUE,
   title = NULL,
   legend_title = NULL,
-  rasterize = FALSE
+  rasterize = FALSE,
+  colorbar_height = 1.6,
+  colorbar_width = 0.05
 )
 }
 \arguments{
@@ -62,6 +64,12 @@ Default \code{TRUE}.}
 
 \item{rasterize}{Logical; rasterize the point layer (requires \code{ggrastr}).
 Useful for large datasets. Default \code{FALSE}.}
+
+\item{colorbar_height, colorbar_width}{Size of the continuous colour bar.
+A bare number is read as cm; a \code{\link[grid:unit]{grid::unit()}} is used as given. Passed
+through to \code{\link[=plot_scatter]{plot_scatter()}}; only used when \code{color_by} is numeric.
+Defaults \code{1.6} and \code{0.05} (cm), matching \code{\link[=plot_scatter]{plot_scatter()}}. Set either to
+\code{NULL} to leave that dimension to the theme.}
 }
 \value{
 A \code{ggplot2} plot object.

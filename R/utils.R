@@ -125,3 +125,20 @@ mat_hclust <- function(mat,
   expr
 }
 
+#' Coerce a size argument to a grid unit
+#'
+#' Size arguments (colour bar height/width, ...) accept either a bare number,
+#' interpreted in `default_unit`, or a [grid::unit()] object, which is passed
+#' through untouched. `NULL` stays `NULL` so callers can fall back to the theme.
+#'
+#' `default_unit` differs per function for backward compatibility — `"cm"` in
+#' [plot_scatter()], `"line"` in [plot_dotplot()] — so pass an explicit unit
+#' when the distinction matters.
+#' @noRd
+.as_unit <- function(x, default_unit = "cm", arg = "size") {
+  if (is.null(x) || grid::is.unit(x)) return(x)
+  if (!is.numeric(x) || length(x) != 1L || is.na(x))
+    rlang::abort(paste0("`", arg, "` must be a single number or a grid::unit(), not ",
+                        class(x)[1], " of length ", length(x), "."))
+  grid::unit(x, default_unit)
+}

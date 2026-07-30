@@ -30,6 +30,8 @@ plot_scatter(
   cor_size = 3,
   legend_ncol = 1,
   legend_point_size = 2,
+  colorbar_height = 1.6,
+  colorbar_width = 0.05,
   facet_nrow = 1,
   facet_dir = "h",
   facet_scales = "free",
@@ -109,6 +111,18 @@ Default \code{3}.}
 
 \item{legend_point_size}{Override point size in discrete legend. Default
 \code{2}.}
+
+\item{colorbar_height, colorbar_width}{Size of the continuous colour bar.
+A bare number is read as \strong{cm}; a \code{\link[grid:unit]{grid::unit()}} is used as given.
+Defaults \code{1.6} and \code{0.05} (cm). Set either to \code{NULL} to leave that
+dimension to the theme's \code{legend.key.height}/\code{legend.key.width} instead.
+Only used when \code{color_type = "continuous"}; a scale-level guide overrides
+\code{legend.key.height}/\code{legend.key.width} from \code{\link[=theme_expresso]{theme_expresso()}}, so set the
+bar size here rather than in the theme.
+Note \code{\link[=plot_dotplot]{plot_dotplot()}} reads a bare \code{colorbar_height} as \code{"line"} units
+instead; pass an explicit unit when you need the two to match. \code{"line"}
+resolves against the device pointsize, not the theme font size, so prefer
+absolute units for figures that must render identically across devices.}
 
 \item{facet_nrow}{Number of rows in \code{facet_wrap}. Default \code{1}.}
 

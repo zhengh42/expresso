@@ -12,3 +12,4 @@
 ^gene_expression_meta_analysis\.v3\.R$
 ^notes$
 ^\.claude$
+^Rplots\.pdf$

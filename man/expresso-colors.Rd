@@ -8,8 +8,10 @@
 transcriptome data:
 \itemize{
 \item \strong{categorical} / \strong{discrete_50}: for cell types, conditions, or cluster labels
-\item \strong{diverging_bwr}: for fold-change, correlation, z-scores, or enrichment scores
-(blue-white-red)
+\item \strong{diverging_bwr2} / \strong{diverging_bwr}: for fold-change, correlation,
+z-scores, or enrichment scores (blue-white-red). \code{diverging_bwr2} is the
+package default for diverging data; \code{diverging_bwr} is the lower-chroma
+ColorBrewer-derived alternative.
 \item \strong{sequential_blue} / \strong{sequential_red} / \strong{ylgnbu}: for gene expression intensity
 }
 }

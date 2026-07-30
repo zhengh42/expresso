@@ -13,8 +13,8 @@ scale_colour_expression(palette = "sequential_blue", reverse = FALSE, ...)
 scale_fill_expression(palette = "sequential_blue", reverse = FALSE, ...)
 }
 \arguments{
-\item{palette}{Palette name. Default \code{"sequential_blue"}. Use \code{"diverging_bwr"}
-for fold-change data centered at zero.}
+\item{palette}{Palette name. Default \code{"sequential_blue"}. Use
+\code{"diverging_bwr2"} for fold-change data centered at zero.}
 
 \item{reverse}{Logical; reverse the palette. Default \code{FALSE}.}
 

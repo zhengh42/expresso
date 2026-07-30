@@ -15,6 +15,9 @@ inst/doc/
 .Rhistory
 .Rprofile
 
+# Default graphics device output, written wherever examples or tests draw
+Rplots.pdf
+
 # Generated docs
 # NOTE: man/*.Rd is intentionally tracked so `remotes::install_github()` ships
 # help pages (it does not run roxygen). Regenerate with devtools::document().

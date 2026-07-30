@@ -102,8 +102,9 @@ ggplot(mtcars, aes(wt, mpg, colour = factor(cyl))) +
 ```
 
 Palettes are available directly via `expresso_colors()` (`"categorical"`,
-`"discrete_50"`, `"diverging_bwr"`, `"sequential_blue"`, `"sequential_red"`,
-`"ylgnbu"`).
+`"discrete_50"`, `"diverging_bwr2"`, `"diverging_bwr"`, `"sequential_blue"`,
+`"sequential_red"`, `"ylgnbu"`). Diverging defaults across the package use
+`"diverging_bwr2"`; pass `"diverging_bwr"` for the softer ColorBrewer variant.
 
 ## License
 

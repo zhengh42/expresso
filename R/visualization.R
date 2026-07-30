@@ -413,7 +413,7 @@ plot_pca <- function(mat,
 #'   Rownames must match `rownames(mat)`. Default `NULL`.
 #' @param color_palette Character vector of colors for the heatmap body. When
 #'   `NULL` (default), a palette is chosen to match `scale_rows`: the diverging
-#'   `diverging_bwr` palette for z-scores (`scale_rows = TRUE`), or the
+#'   `diverging_bwr2` palette for z-scores (`scale_rows = TRUE`), or the
 #'   sequential `sequential_blue` palette for unscaled expression
 #'   (`scale_rows = FALSE`).
 #' @param cluster_rows Logical; cluster rows. Default `TRUE`.
@@ -454,7 +454,7 @@ plot_heatmap <- function(mat,
   # raw/unscaled expression where a fixed zero-centered midpoint is meaningless.
   if (is.null(color_palette)) {
     color_palette <- if (scale_rows)
-      expresso_colors("diverging_bwr", n = 101)
+      expresso_colors("diverging_bwr2", n = 101)
     else
       expresso_colors("sequential_blue", n = 101)
   }
@@ -576,6 +576,11 @@ plot_heatmap <- function(mat,
 #' @param legend_title Legend title. Default `color_by`.
 #' @param rasterize Logical; rasterize the point layer (requires `ggrastr`).
 #'   Useful for large datasets. Default `FALSE`.
+#' @param colorbar_height,colorbar_width Size of the continuous colour bar.
+#'   A bare number is read as cm; a [grid::unit()] is used as given. Passed
+#'   through to [plot_scatter()]; only used when `color_by` is numeric.
+#'   Defaults `1.6` and `0.05` (cm), matching [plot_scatter()]. Set either to
+#'   `NULL` to leave that dimension to the theme.
 #'
 #' @return A `ggplot2` plot object.
 #' @export
@@ -604,7 +609,9 @@ plot_dimred <- function(object,
                         repel        = TRUE,
                         title        = NULL,
                         legend_title = NULL,
-                        rasterize    = FALSE) {
+                        rasterize    = FALSE,
+                        colorbar_height = 1.6,
+                        colorbar_width  = 0.05) {
 
   # Build plot_df ---------------------------------------------------------
   if (is.data.frame(object)) {
@@ -641,6 +648,7 @@ plot_dimred <- function(object,
     rasterize   = rasterize,
     label       = label, label_size = label_size,
     label_fontface = label_fontface, repel = repel,
+    colorbar_height = colorbar_height, colorbar_width = colorbar_width,
     axis_labels = TRUE, xlab = xlab, ylab = ylab,
     title       = if (is.null(title)) "" else title
   )
@@ -804,7 +812,7 @@ plot_violin <- function(object,
 #' @param cluster_groups Logical; order groups by hierarchical clustering.
 #'   Default `TRUE`.
 #' @param colors Character vector of colors for the fill gradient. Defaults to
-#'   the expresso `diverging_bwr` palette (see [expresso_colors()]).
+#'   the expresso `diverging_bwr2` palette (see [expresso_colors()]).
 #' @param feature_fontface Font face for feature (x-axis) labels. Default
 #'   `"italic"`.
 #' @param col_fontsize Font size for column (feature) labels on the x-axis.
@@ -817,7 +825,11 @@ plot_violin <- function(object,
 #'   `"x"`, or `"y"`.
 #' @param feature_side Which side to place feature labels: `"bottom"` (default)
 #'   or `"top"`. `hjust`/`vjust` are adjusted automatically.
-#' @param colorbar_height Height of the color bar in `"line"` units. Default `3`.
+#' @param colorbar_height Height of the color bar. A bare number is read as
+#'   `"line"` units (default `3`, i.e. ~1.5 cm on a 12 pt device); a
+#'   [grid::unit()] is used as given. `"line"` scales with the device
+#'   pointsize rather than the theme font size, so pass an absolute unit
+#'   (e.g. `grid::unit(1.5, "cm")`) for device-independent figures.
 #' @param colorbar_title Title shown to the left of the color bar. Default `NULL`
 #'   (no title).
 #' @param title Plot title. Default `NULL`.
@@ -933,7 +945,7 @@ plot_dotplot <- function(object,
   dot_df <- as.data.frame(dot_dt)
 
   # ── 6. Color palette ───────────────────────────────────────────────────────
-  if (is.null(colors)) colors <- expresso_colors("diverging_bwr")
+  if (is.null(colors)) colors <- expresso_colors("diverging_bwr2")
 
   # ── 7. Build plot ──────────────────────────────────────────────────────────
   fill_limits <- if (scale) c(-max_scale, max_scale) else NULL
@@ -953,12 +965,16 @@ plot_dotplot <- function(object,
       name   = "% expressed"
     ) +
     ggplot2::scale_x_discrete(position = feature_side) +
+    # Guide sizing/title styling live in the guide's own theme (ggplot2 >= 3.5);
+    # the older barheight/title.position arguments are only kept alive by a
+    # deprecation shim, and would be silently ignored if a theme were also set.
     ggplot2::guides(fill = ggplot2::guide_colorbar(
-                             title          = colorbar_title,
-                             title.position = "left",
-                             title.theme    = ggplot2::element_text(angle = 90, hjust = 0.5, size = legend_textsize),
-                             barheight      = ggplot2::unit(colorbar_height, "line"),
-                             barwidth       = ggplot2::unit(0.2, "line"))) +
+                             title = colorbar_title,
+                             theme = ggplot2::theme(
+                               legend.title.position = "left",
+                               legend.title      = ggplot2::element_text(angle = 90, hjust = 0.5, size = legend_textsize),
+                               legend.key.height = .as_unit(colorbar_height, "line", "colorbar_height"),
+                               legend.key.width  = ggplot2::unit(0.2, "line")))) +
     ggplot2::labs(x = NULL, y = NULL, title = title) +
     theme_expresso(show_axis = show_axis, legend_text_size = legend_textsize, legend_key_spacing_y = 0.1, legend_key_height = 0) +
     ggplot2::theme(
@@ -1037,6 +1053,17 @@ plot_dotplot <- function(object,
 #' @param legend_ncol Number of columns in discrete legend. Default `1`.
 #' @param legend_point_size Override point size in discrete legend. Default
 #'   `2`.
+#' @param colorbar_height,colorbar_width Size of the continuous colour bar.
+#'   A bare number is read as **cm**; a [grid::unit()] is used as given.
+#'   Defaults `1.6` and `0.05` (cm). Set either to `NULL` to leave that
+#'   dimension to the theme's `legend.key.height`/`legend.key.width` instead.
+#'   Only used when `color_type = "continuous"`; a scale-level guide overrides
+#'   `legend.key.height`/`legend.key.width` from [theme_expresso()], so set the
+#'   bar size here rather than in the theme.
+#'   Note [plot_dotplot()] reads a bare `colorbar_height` as `"line"` units
+#'   instead; pass an explicit unit when you need the two to match. `"line"`
+#'   resolves against the device pointsize, not the theme font size, so prefer
+#'   absolute units for figures that must render identically across devices.
 #' @param facet_nrow Number of rows in `facet_wrap`. Default `1`.
 #' @param facet_dir Direction for `facet_wrap`: `"h"` (default) or `"v"`.
 #' @param facet_scales Scales argument for `facet_wrap`. Default `"free"`.
@@ -1083,6 +1110,8 @@ plot_scatter <- function(df,
                          cor_size               = 3,
                          legend_ncol            = 1,
                          legend_point_size      = 2,
+                         colorbar_height        = 1.6,
+                         colorbar_width         = 0.05,
                          facet_nrow             = 1,
                          facet_dir              = "h",
                          facet_scales           = "free",
@@ -1169,13 +1198,23 @@ plot_scatter <- function(df,
       col_lo     <- min(col_vals, na.rm = TRUE)
       col_hi     <- max(col_vals, na.rm = TRUE)
       col_breaks <- c(col_lo, (col_lo + col_hi) / 2, col_hi)
+      # A scale-level guide wins over legend.key.height/width from the theme, so
+      # the bar is sized here; the default is taller than theme_expresso's small
+      # legend keys so the min/mid/max labels are not cramped vertically. Only
+      # the elements the caller actually specified are set: passing
+      # `legend.key.width = NULL` to theme() means "unset" (falling back to
+      # ggplot2's 1.2-line default), not "inherit from the plot theme".
+      cb_theme <- list()
+      if (!is.null(colorbar_height))
+        cb_theme$legend.key.height <- .as_unit(colorbar_height, "cm", "colorbar_height")
+      if (!is.null(colorbar_width))
+        cb_theme$legend.key.width  <- .as_unit(colorbar_width,  "cm", "colorbar_width")
+
       p <- p +
         ggplot2::scale_color_gradientn(
           colours = colors, breaks = col_breaks,
           labels  = scales::label_number(accuracy = 0.1),
-          # Taller bar so the min/mid/max labels are not cramped vertically
-          # (theme_expresso uses small legend keys, which shrink the default).
-          guide = ggplot2::guide_colourbar(barheight = grid::unit(1.8, "cm"))
+          guide = ggplot2::guide_colourbar(theme = do.call(ggplot2::theme, cb_theme))
         )
     } else {
       p <- p +
