@@ -17,7 +17,7 @@ scale_fill_expression(palette = "sequential_blue", reverse = FALSE, ...)
 
 - palette:
 
-  Palette name. Default `"sequential_blue"`. Use `"diverging_bwr"` for
+  Palette name. Default `"sequential_blue"`. Use `"diverging_bwr2"` for
   fold-change data centered at zero.
 
 - reverse:

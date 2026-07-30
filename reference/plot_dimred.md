@@ -32,7 +32,9 @@ plot_dimred(
   repel = TRUE,
   title = NULL,
   legend_title = NULL,
-  rasterize = FALSE
+  rasterize = FALSE,
+  colorbar_height = 1.6,
+  colorbar_width = 0.05
 )
 ```
 
@@ -107,6 +109,17 @@ plot_dimred(
 
   Logical; rasterize the point layer (requires `ggrastr`). Useful for
   large datasets. Default `FALSE`.
+
+- colorbar_height, colorbar_width:
+
+  Size of the continuous colour bar. A bare number is read as cm; a
+  [`grid::unit()`](https://rdrr.io/r/grid/unit.html) is used as given.
+  Passed through to
+  [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md);
+  only used when `color_by` is numeric. Defaults `1.6` and `0.05` (cm),
+  matching
+  [`plot_scatter()`](https://zhengh42.github.io/expresso/reference/plot_scatter.md).
+  Set either to `NULL` to leave that dimension to the theme.
 
 ## Value
 

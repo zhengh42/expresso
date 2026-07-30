@@ -474,7 +474,7 @@ sessionInfo()
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] Matrix_1.7-5       gtable_0.3.6       jsonlite_2.0.0     dplyr_1.2.1       
-#>  [5] compiler_4.6.1     tidyselect_1.2.1   dichromat_2.0-0.1  jquerylib_0.1.4   
+#>  [5] compiler_4.6.1     tidyselect_1.2.1   dichromat_2.0-1    jquerylib_0.1.4   
 #>  [9] splines_4.6.1      systemfonts_1.3.2  scales_1.4.0       textshaping_1.0.5 
 #> [13] yaml_2.3.12        fastmap_1.2.0      lattice_0.22-9     ggplot2_4.0.3     
 #> [17] R6_2.6.1           labeling_0.4.3     generics_0.1.4     knitr_1.51        

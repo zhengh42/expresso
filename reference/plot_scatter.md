@@ -35,6 +35,8 @@ plot_scatter(
   cor_size = 3,
   legend_ncol = 1,
   legend_point_size = 2,
+  colorbar_height = 1.6,
+  colorbar_width = 0.05,
   facet_nrow = 1,
   facet_dir = "h",
   facet_scales = "free",
@@ -163,6 +165,23 @@ plot_scatter(
 - legend_point_size:
 
   Override point size in discrete legend. Default `2`.
+
+- colorbar_height, colorbar_width:
+
+  Size of the continuous colour bar. A bare number is read as **cm**; a
+  [`grid::unit()`](https://rdrr.io/r/grid/unit.html) is used as given.
+  Defaults `1.6` and `0.05` (cm). Set either to `NULL` to leave that
+  dimension to the theme's `legend.key.height`/`legend.key.width`
+  instead. Only used when `color_type = "continuous"`; a scale-level
+  guide overrides `legend.key.height`/`legend.key.width` from
+  [`theme_expresso()`](https://zhengh42.github.io/expresso/reference/theme_expresso.md),
+  so set the bar size here rather than in the theme. Note
+  [`plot_dotplot()`](https://zhengh42.github.io/expresso/reference/plot_dotplot.md)
+  reads a bare `colorbar_height` as `"line"` units instead; pass an
+  explicit unit when you need the two to match. `"line"` resolves
+  against the device pointsize, not the theme font size, so prefer
+  absolute units for figures that must render identically across
+  devices.
 
 - facet_nrow:
 

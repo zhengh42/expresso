@@ -56,7 +56,7 @@ plot_heatmap(
 
   Character vector of colors for the heatmap body. When `NULL`
   (default), a palette is chosen to match `scale_rows`: the diverging
-  `diverging_bwr` palette for z-scores (`scale_rows = TRUE`), or the
+  `diverging_bwr2` palette for z-scores (`scale_rows = TRUE`), or the
   sequential `sequential_blue` palette for unscaled expression
   (`scale_rows = FALSE`).
 

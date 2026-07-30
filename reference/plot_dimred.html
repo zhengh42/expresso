@@ -82,7 +82,9 @@ discrete labels use the <code>categorical</code> palette.</p>
 <span>  repel <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  title <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  legend_title <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  rasterize <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  rasterize <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  colorbar_height <span class="op">=</span> <span class="fl">1.6</span>,</span>
+<span>  colorbar_width <span class="op">=</span> <span class="fl">0.05</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -158,6 +160,14 @@ Default <code>TRUE</code>.</p></dd>
 <dt id="arg-rasterize">rasterize<a class="anchor" aria-label="anchor" href="#arg-rasterize"></a></dt>
 <dd><p>Logical; rasterize the point layer (requires <code>ggrastr</code>).
 Useful for large datasets. Default <code>FALSE</code>.</p></dd>
+
+
+<dt id="arg-colorbar-height-colorbar-width">colorbar_height, colorbar_width<a class="anchor" aria-label="anchor" href="#arg-colorbar-height-colorbar-width"></a></dt>
+<dd><p>Size of the continuous colour bar.
+A bare number is read as cm; a <code><a href="https://rdrr.io/r/grid/unit.html" class="external-link">grid::unit()</a></code> is used as given. Passed
+through to <code><a href="plot_scatter.html">plot_scatter()</a></code>; only used when <code>color_by</code> is numeric.
+Defaults <code>1.6</code> and <code>0.05</code> (cm), matching <code><a href="plot_scatter.html">plot_scatter()</a></code>. Set either to
+<code>NULL</code> to leave that dimension to the theme.</p></dd>
 
 </dl></div>
     <div class="section level2">

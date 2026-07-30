@@ -93,7 +93,7 @@ plot_dotplot(
 - colors:
 
   Character vector of colors for the fill gradient. Defaults to the
-  expresso `diverging_bwr` palette (see
+  expresso `diverging_bwr2` palette (see
   [`expresso_colors()`](https://zhengh42.github.io/expresso/reference/expresso_colors.md)).
 
 - feature_fontface:
@@ -128,7 +128,12 @@ plot_dotplot(
 
 - colorbar_height:
 
-  Height of the color bar in `"line"` units. Default `3`.
+  Height of the color bar. A bare number is read as `"line"` units
+  (default `3`, i.e. ~1.5 cm on a 12 pt device); a
+  [`grid::unit()`](https://rdrr.io/r/grid/unit.html) is used as given.
+  `"line"` scales with the device pointsize rather than the theme font
+  size, so pass an absolute unit (e.g. `grid::unit(1.5, "cm")`) for
+  device-independent figures.
 
 - colorbar_title:
 

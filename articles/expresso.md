@@ -277,7 +277,7 @@ sessionInfo()
 #> 
 #> loaded via a namespace (and not attached):
 #>  [1] gtable_0.3.6       jsonlite_2.0.0     dplyr_1.2.1        compiler_4.6.1    
-#>  [5] Rcpp_1.1.2         tidyselect_1.2.1   dichromat_2.0-0.1  jquerylib_0.1.4   
+#>  [5] Rcpp_1.1.2         tidyselect_1.2.1   dichromat_2.0-1    jquerylib_0.1.4   
 #>  [9] systemfonts_1.3.2  scales_1.4.0       textshaping_1.0.5  yaml_2.3.12       
 #> [13] fastmap_1.2.0      R6_2.6.1           labeling_0.4.3     generics_0.1.4    
 #> [17] knitr_1.51         htmlwidgets_1.6.4  ggrepel_0.9.8      tibble_3.3.1      
